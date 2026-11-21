@@ -1,0 +1,45 @@
+# Example NVR Configuration
+# Copy or generate via: nvr init --data-dir ./nvr-data
+# Keep permissions 0600 on config.toml. Never put plaintext RTSP passwords here;
+# store credentials via `nvr secret set <ref>` or NVR_CAM_<ID>_USER / NVR_CAM_<ID>_PASS.
+
+log_level = "INFO"
+
+[storage]
+data_dir = "./nvr-data"
+# recordings_dir = "./nvr-data/recordings"
+encrypt = true
+chunk_size = 65536
+default_max_age_days = 14.0
+default_max_camera_gb = 50.0
+max_total_gb = 200.0
+min_free_gb = 5.0
+retention_interval_sec = 60
+
+[security]
+# master_key_file = "./nvr-data/master.key"
+# secrets_file = "./nvr-data/secrets.enc"
+session_ttl_hours = 24
+login_rate_limit_attempts = 5
+login_rate_limit_window_sec = 60
+
+[web]
+enabled = true
+host = "127.0.0.1"
+port = 8443
+tls_enabled = true
+# tls_cert_file = "./nvr-data/cert.pem"
+# tls_key_file = "./nvr-data/key.pem"
+
+# [[cameras]]
+# id = "front_door"
+# name = "Front Door"
+# rtsp_url = "rtsp://192.168.1.50:554/h264Preview_01_main"
+# secret_ref = "front_door"
+# enabled = true
+# rtsp_transport = "tcp"
+# io_timeout_sec = 10.0
+# segment_seconds = 300
+# audio_mode = "copy"
+# max_age_days = 14.0
+# max_storage_gb = 50.0

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Local NVR</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="login-view" class="centered-card hidden">
+    <h1>Local NVR</h1>
+    <p class="muted">Sign in to inspect camera streams and encrypted recordings.</p>
+    <form id="login-form">
+      <label for="username">Username</label>
+      <input id="username" name="username" type="text" autocomplete="username" required />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required />
+      <div id="login-error" class="error-banner hidden"></div>
+      <button type="submit" class="btn-primary">Sign In</button>
+    </form>
+  </div>
+
+  <div id="dashboard-view" class="hidden">
+    <header class="topbar">
+      <div>
+        <h1>Local NVR</h1>
+        <span id="storage-summary" class="muted">Loading storage...</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="disk-alert" class="badge badge-danger hidden">DISK FULL PAUSED</span>
+        <button id="btn-verify" class="btn-secondary">Verify Integrity</button>
+        <button id="btn-prune" class="btn-secondary">Run Retention</button>
+        <button id="btn-refresh" class="btn-secondary">Refresh</button>
+        <button id="btn-logout" class="btn-danger">Logout</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <section id="verify-banner" class="banner hidden"></section>
+
+      <section>
+        <h2>Cameras</h2>
+        <div id="cameras-grid" class="grid"></div>
+      </section>
+
+      <section id="player-section" class="card hidden">
+        <div class="player-header">
+          <div>
+            <h2 id="player-title">Clip Player</h2>
+            <p id="player-meta" class="muted"></p>
+          </div>
+          <div class="player-actions">
+            <input id="pin-note-input" type="text" placeholder="Pin note (optional)" />
+            <button id="btn-toggle-pin" class="btn-secondary">Pin</button>
+            <a id="btn-download-clip" class="btn-secondary" download>Download MP4</a>
+            <button id="btn-delete-clip" class="btn-danger">Delete</button>
+          </div>
+        </div>
+        <video id="video-player" controls preload="metadata"></video>
+      </section>
+
+      <section class="card">
+        <div class="section-header">
+          <h2>Recorded Segments</h2>
+          <div class="filters">
+            <select id="filter-camera">
+              <option value="">All cameras</option>
+            </select>
+            <label class="checkbox-label">
+              <input id="filter-pinned" type="checkbox" />
+              Pinned only
+            </label>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Started (UTC)</th>
+                <th>Camera</th>
+                <th>Duration</th>
+                <th>Size</th>
+                <th>Status</th>
+                <th>Pinned</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="segments-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

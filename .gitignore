@@ -1,0 +1,26 @@
+# Python & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.venv/
+
+# Local NVR runtime data & secrets
+nvr-data/
+config.toml
+master.key
+*.key
+*.pem
+secrets.enc
+*.nvr.enc
+*.nvr.enc.part
+*.mp4
+*.mp4.part
+*.db
+*.db-wal
+*.db-shm
+.env
