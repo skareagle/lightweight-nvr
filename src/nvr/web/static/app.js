@@ -1,9 +1,11 @@
 (() => {
+  const PAGE_SIZE = 50;
   let csrfToken = null;
   let currentSegment = null;
   let camerasCache = [];
   let liveEnabled = false;
   let renderedLiveKey = "";
+  let currentOffset = 0;
 
   const loginView = document.getElementById("login-view");
   const dashboardView = document.getElementById("dashboard-view");
@@ -18,7 +20,13 @@
   const filterCamera = document.getElementById("filter-camera");
   const filterMotion = document.getElementById("filter-motion");
   const filterPinned = document.getElementById("filter-pinned");
+  const filterSince = document.getElementById("filter-since");
+  const filterUntil = document.getElementById("filter-until");
+  const btnClearDates = document.getElementById("btn-clear-dates");
   const segmentsTbody = document.getElementById("segments-tbody");
+  const segmentsPageInfo = document.getElementById("segments-page-info");
+  const btnPrevPage = document.getElementById("btn-prev-page");
+  const btnNextPage = document.getElementById("btn-next-page");
 
   const playerSection = document.getElementById("player-section");
   const playerTitle = document.getElementById("player-title");
@@ -41,6 +49,20 @@
     const m = Math.floor(s / 60);
     const rem = s % 60;
     return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+  }
+
+  function fmtLocalTime(isoStr) {
+    if (!isoStr) return "—";
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return String(isoStr);
+    return d.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
   }
 
   async function apiFetch(url, options = {}) {
@@ -266,7 +288,8 @@
       if (cam.last_frame_at) {
         const last = document.createElement("div");
         last.className = "muted";
-        last.textContent = `Last frame: ${cam.last_frame_at.slice(0, 19).replace("T", " ")} UTC`;
+        last.textContent = `Last frame: ${fmtLocalTime(cam.last_frame_at)}`;
+        last.title = cam.last_frame_at;
         card.appendChild(last);
       }
       if (cam.last_error) {
@@ -283,19 +306,52 @@
   }
 
   async function loadSegments() {
-    const params = new URLSearchParams({ limit: "100" });
+    const params = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      offset: String(currentOffset),
+    });
     if (filterCamera.value) params.set("camera_id", filterCamera.value);
     if (filterMotion.checked) params.set("motion", "true");
     if (filterPinned.checked) params.set("pinned", "true");
+    if (filterSince.value) {
+      const sinceDate = new Date(filterSince.value);
+      if (!Number.isNaN(sinceDate.getTime())) {
+        params.set("since", sinceDate.toISOString());
+      }
+    }
+    if (filterUntil.value) {
+      const untilDate = new Date(filterUntil.value);
+      if (!Number.isNaN(untilDate.getTime())) {
+        params.set("until", untilDate.toISOString());
+      }
+    }
 
-    const data = await apiFetch(`/api/segments?${params.toString()}`);
+    let data = await apiFetch(`/api/segments?${params.toString()}`);
+    if (data.count === 0 && (data.total || 0) > 0 && currentOffset > 0) {
+      currentOffset = Math.max(0, Math.floor((data.total - 1) / PAGE_SIZE) * PAGE_SIZE);
+      params.set("offset", String(currentOffset));
+      data = await apiFetch(`/api/segments?${params.toString()}`);
+    }
+
+    const count = data.count ?? data.segments.length;
+    const total = data.total ?? count;
+    const offset = data.offset ?? currentOffset;
+    if (total === 0 || count === 0) {
+      segmentsPageInfo.textContent = "Showing 0 of 0";
+    } else {
+      segmentsPageInfo.textContent = `Showing ${offset + 1}–${offset + count} of ${total}`;
+    }
+    btnPrevPage.disabled = offset <= 0;
+    btnNextPage.disabled = offset + count >= total;
+
     segmentsTbody.innerHTML = "";
 
     for (const seg of data.segments) {
       const tr = document.createElement("tr");
 
       const tdTime = document.createElement("td");
-      tdTime.textContent = seg.started_at.slice(0, 19).replace("T", " ");
+      tdTime.textContent = fmtLocalTime(seg.started_at);
+      tdTime.title = seg.started_at;
       tr.appendChild(tdTime);
 
       const tdCam = document.createElement("td");
@@ -345,7 +401,8 @@
       ? ` · Motion (${seg.motion_events} events, peak ${((seg.motion_score || 0) * 100).toFixed(1)}%)`
       : "";
     playerSection.classList.remove("hidden");
-    playerTitle.textContent = `${camLabel} — ${seg.started_at.slice(0, 19).replace("T", " ")} UTC`;
+    playerTitle.textContent = `${camLabel} — ${fmtLocalTime(seg.started_at)}`;
+    playerTitle.title = seg.started_at;
     playerMeta.textContent =
       `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)}${motionTag} · ${seg.segment_id}`;
     pinNoteInput.value = seg.pin_note || "";
@@ -479,9 +536,33 @@
     syncLiveStreams();
   });
 
-  filterCamera.addEventListener("change", () => loadSegments().catch(console.error));
-  filterMotion.addEventListener("change", () => loadSegments().catch(console.error));
-  filterPinned.addEventListener("change", () => loadSegments().catch(console.error));
+  function resetPageAndLoad() {
+    currentOffset = 0;
+    loadSegments().catch(console.error);
+  }
+
+  filterCamera.addEventListener("change", resetPageAndLoad);
+  filterMotion.addEventListener("change", resetPageAndLoad);
+  filterPinned.addEventListener("change", resetPageAndLoad);
+  filterSince.addEventListener("change", resetPageAndLoad);
+  filterUntil.addEventListener("change", resetPageAndLoad);
+
+  btnClearDates.addEventListener("click", () => {
+    filterSince.value = "";
+    filterUntil.value = "";
+    resetPageAndLoad();
+  });
+
+  btnPrevPage.addEventListener("click", () => {
+    if (currentOffset <= 0) return;
+    currentOffset = Math.max(0, currentOffset - PAGE_SIZE);
+    loadSegments().catch(console.error);
+  });
+
+  btnNextPage.addEventListener("click", () => {
+    currentOffset += PAGE_SIZE;
+    loadSegments().catch(console.error);
+  });
 
   // Bootstrap session check
   apiFetch("/api/auth/me")

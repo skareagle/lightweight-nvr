@@ -62,6 +62,28 @@ select,
   width: 180px;
 }
 
+.filters select {
+  width: auto;
+}
+
+.date-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.filters input[type="datetime-local"] {
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  color-scheme: dark;
+  font-size: 0.88rem;
+}
+
 .topbar {
   display: flex;
   justify-content: space-between;
@@ -166,9 +188,14 @@ a.btn-secondary {
   text-decoration: none;
 }
 
-button:hover,
+button:hover:not(:disabled),
 a.btn-secondary:hover {
   background: #2b3947;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .btn-primary {
@@ -319,5 +346,22 @@ td {
   font-size: 0.88rem;
   text-align: center;
   padding: 12px;
+}
+
+.pagination-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 

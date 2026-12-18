@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Local NVR</title>
-  <link rel="stylesheet" href="/static/style.css?v=5" />
+  <link rel="stylesheet" href="/static/style.css?v=7" />
 </head>
 <body>
   <div id="login-view" class="centered-card hidden">
@@ -84,13 +84,22 @@
               <input id="filter-pinned" type="checkbox" />
               Pinned only
             </label>
+            <label class="date-filter-label" for="filter-since">
+              From
+              <input id="filter-since" type="datetime-local" />
+            </label>
+            <label class="date-filter-label" for="filter-until">
+              To
+              <input id="filter-until" type="datetime-local" />
+            </label>
+            <button id="btn-clear-dates" type="button" class="btn-secondary">Clear Dates</button>
           </div>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Started (UTC)</th>
+                <th>Started</th>
                 <th>Camera</th>
                 <th>Duration</th>
                 <th>Size</th>
@@ -102,10 +111,17 @@
             <tbody id="segments-tbody"></tbody>
           </table>
         </div>
+        <div id="segments-pagination" class="pagination-footer">
+          <span id="segments-page-info" class="muted">Showing 0 of 0</span>
+          <div class="pagination-controls">
+            <button id="btn-prev-page" type="button" class="btn-secondary" disabled>Prev</button>
+            <button id="btn-next-page" type="button" class="btn-secondary" disabled>Next</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
 </body>
 </html>

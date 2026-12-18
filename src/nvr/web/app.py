@@ -304,22 +304,42 @@ def create_app(
         camera_id: str | None = Query(default=None),
         pinned: bool | None = Query(default=None),
         motion: bool | None = Query(default=None),
+        since: str | None = Query(default=None),
+        until: str | None = Query(default=None),
         include_pruned: bool = Query(default=False),
         limit: int = Query(default=100, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
         session: dict[str, Any] = Depends(require_session),
     ) -> dict[str, Any]:
         statuses = None if include_pruned else ("active", "incomplete")
+        since_val = since.strip() if since and since.strip() else None
+        until_val = until.strip() if until and until.strip() else None
         rows = db.list_segments(
             camera_id=camera_id,
             statuses=statuses,
             pinned=pinned,
             has_motion=motion,
+            since=since_val,
+            until=until_val,
             limit=limit,
             offset=offset,
             order="desc",
         )
-        return {"segments": [r.to_dict() for r in rows], "count": len(rows)}
+        total = db.count_segments(
+            camera_id=camera_id,
+            statuses=statuses,
+            pinned=pinned,
+            has_motion=motion,
+            since=since_val,
+            until=until_val,
+        )
+        return {
+            "segments": [r.to_dict() for r in rows],
+            "count": len(rows),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+        }
 
     @app.get("/api/segments/{segment_id}")
     def get_segment_detail(

@@ -321,8 +321,8 @@ class Database:
             ).fetchone()
             return _row_to_segment(row) if row else None
 
-    def list_segments(
-        self,
+    @staticmethod
+    def _build_segment_where(
         *,
         camera_id: str | None = None,
         status: str | None = None,
@@ -330,10 +330,9 @@ class Database:
         pinned: bool | None = None,
         has_motion: bool | None = None,
         older_than: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-        order: Literal["asc", "desc"] = "desc",
-    ) -> list[SegmentRecord]:
+        since: str | None = None,
+        until: str | None = None,
+    ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if camera_id is not None:
@@ -343,9 +342,12 @@ class Database:
             clauses.append("status = ?")
             params.append(status)
         if statuses is not None:
-            placeholders = ",".join("?" for _ in statuses)
-            clauses.append(f"status IN ({placeholders})")
-            params.extend(statuses)
+            if statuses:
+                placeholders = ",".join("?" for _ in statuses)
+                clauses.append(f"status IN ({placeholders})")
+                params.extend(statuses)
+            else:
+                clauses.append("1 = 0")
         if pinned is not None:
             clauses.append("pinned = ?")
             params.append(1 if pinned else 0)
@@ -355,8 +357,41 @@ class Database:
         if older_than is not None:
             clauses.append("ended_at < ?")
             params.append(older_than)
+        if since is not None:
+            clauses.append("started_at >= ?")
+            params.append(since)
+        if until is not None:
+            clauses.append("started_at <= ?")
+            params.append(until)
 
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where_sql, params
+
+    def list_segments(
+        self,
+        *,
+        camera_id: str | None = None,
+        status: str | None = None,
+        statuses: tuple[str, ...] | None = None,
+        pinned: bool | None = None,
+        has_motion: bool | None = None,
+        older_than: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        order: Literal["asc", "desc"] = "desc",
+    ) -> list[SegmentRecord]:
+        where_sql, params = self._build_segment_where(
+            camera_id=camera_id,
+            status=status,
+            statuses=statuses,
+            pinned=pinned,
+            has_motion=has_motion,
+            older_than=older_than,
+            since=since,
+            until=until,
+        )
         order_sql = "ASC" if order == "asc" else "DESC"
         sql = f"SELECT * FROM segments {where_sql} ORDER BY started_at {order_sql}, id {order_sql} LIMIT ? OFFSET ?"
         params.extend([limit, offset])
@@ -364,6 +399,34 @@ class Database:
         with self._lock:
             rows = self._conn.execute(sql, params).fetchall()
             return [_row_to_segment(r) for r in rows]
+
+    def count_segments(
+        self,
+        *,
+        camera_id: str | None = None,
+        status: str | None = None,
+        statuses: tuple[str, ...] | None = None,
+        pinned: bool | None = None,
+        has_motion: bool | None = None,
+        older_than: str | None = None,
+        since: str | None = None,
+        until: str | None = None,
+    ) -> int:
+        where_sql, params = self._build_segment_where(
+            camera_id=camera_id,
+            status=status,
+            statuses=statuses,
+            pinned=pinned,
+            has_motion=has_motion,
+            older_than=older_than,
+            since=since,
+            until=until,
+        )
+        sql = f"SELECT COUNT(*) AS cnt FROM segments {where_sql}"
+
+        with self._lock:
+            row = self._conn.execute(sql, params).fetchone()
+            return int(row["cnt"]) if row is not None else 0
 
     def list_unpinned_prunable(self, camera_id: str | None = None) -> list[SegmentRecord]:
         """Return oldest unpinned active/incomplete segments eligible for pruning."""
