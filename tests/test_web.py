@@ -98,10 +98,21 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
                 'data-speed="1"',
                 'data-speed="2"',
                 'data-speed="4"',
+                '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />',
                 "/static/style.css?v=10",
                 "/static/app.js?v=10",
             ):
                 assert expected_marker in root_html
+
+            favicon_svg = client.get("/static/favicon.svg")
+            assert favicon_svg.status_code == 200
+            assert "image/svg+xml" in favicon_svg.headers["content-type"]
+            assert "<svg" in favicon_svg.text
+
+            favicon_ico = client.get("/favicon.ico")
+            assert favicon_ico.status_code == 200
+            assert "image/svg+xml" in favicon_ico.headers["content-type"]
+            assert "<svg" in favicon_ico.text
 
             health = client.get("/api/health")
             assert health.status_code == 200
@@ -322,5 +333,33 @@ def test_camera_filter_pills_and_color_palette_assets(tmp_path: Path) -> None:
                 "cam-color-",
             ):
                 assert js_marker in js
+    finally:
+        db.close()
+
+
+def test_favicon_svg_and_ico_routes(tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ET
+
+    app, _cfg, db, _master_key, _plaintext = _setup_test_app(tmp_path)
+    try:
+        with TestClient(app, base_url="https://testserver") as client:
+            html_resp = client.get("/")
+            assert html_resp.status_code == 200
+            assert '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />' in html_resp.text
+
+            svg_resp = client.get("/static/favicon.svg")
+            assert svg_resp.status_code == 200
+            assert "image/svg+xml" in svg_resp.headers["content-type"]
+            assert "<svg" in svg_resp.text
+            root = ET.fromstring(svg_resp.text)
+            assert root.tag.endswith("svg")
+            assert root.attrib.get("viewBox") == "0 0 32 32"
+            for color in ("#0f1419", "#182028", "#3b82f6", "#22c55e"):
+                assert color in svg_resp.text
+
+            ico_resp = client.get("/favicon.ico")
+            assert ico_resp.status_code == 200
+            assert "image/svg+xml" in ico_resp.headers["content-type"]
+            assert ico_resp.text == svg_resp.text
     finally:
         db.close()
