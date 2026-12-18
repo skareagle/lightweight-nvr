@@ -19,6 +19,8 @@
   const camerasGrid = document.getElementById("cameras-grid");
   const liveGrid = document.getElementById("live-grid");
   const btnToggleLive = document.getElementById("btn-toggle-live");
+  const segmentsSection = document.getElementById("segments-section");
+  const cameraFilterPills = document.getElementById("camera-filter-pills");
   const filterCamera = document.getElementById("filter-camera");
   const filterMotion = document.getElementById("filter-motion");
   const filterPinned = document.getElementById("filter-pinned");
@@ -146,7 +148,7 @@
 
   function renderLiveGrid() {
     const enabledCams = camerasCache.filter((c) => c.enabled);
-    const key = enabledCams.map((c) => `${c.id}:${c.name}`).join("|");
+    const key = enabledCams.map((c) => `${c.id}:${c.name}:${cameraColorClass(c.id)}`).join("|");
     if (key !== renderedLiveKey) {
       stopAllLiveStreams();
       liveGrid.innerHTML = "";
@@ -167,7 +169,8 @@
 
         const hdr = document.createElement("div");
         hdr.className = "live-tile-header";
-        const title = document.createElement("strong");
+        const title = document.createElement("span");
+        title.className = `cam-pill ${cameraColorClass(cam.id)}`;
         title.textContent = cam.name;
 
         const actions = document.createElement("div");
@@ -244,6 +247,10 @@
     playerSection.classList.add("hidden");
     motionJumps.innerHTML = "";
     motionJumps.classList.add("hidden");
+    if (cameraFilterPills) {
+      cameraFilterPills.innerHTML = "";
+      cameraFilterPills.classList.remove("has-active-camera");
+    }
     updatePlayingRowHighlight();
     dashboardView.classList.add("hidden");
     loginView.classList.remove("hidden");
@@ -263,6 +270,90 @@
   function cameraName(cameraId) {
     const found = camerasCache.find((c) => c.id === cameraId);
     return found ? found.name : cameraId;
+  }
+
+  function cameraColorClass(cameraId) {
+    const idStr = String(cameraId || "");
+    const idx = camerasCache.findIndex((c) => c.id === idStr);
+    if (idx >= 0) {
+      return `cam-color-${idx % 8}`;
+    }
+    let hash = 0;
+    for (let i = 0; i < idStr.length; i += 1) {
+      hash = (hash * 31 + idStr.charCodeAt(i)) >>> 0;
+    }
+    return `cam-color-${hash % 8}`;
+  }
+
+  function syncCameraFilterPills() {
+    if (!cameraFilterPills) return;
+    const activeCam = filterCamera.value || "";
+    cameraFilterPills.classList.toggle("has-active-camera", Boolean(activeCam));
+    for (const btn of cameraFilterPills.querySelectorAll(".cam-filter-pill")) {
+      const btnCam = btn.dataset.cameraId || "";
+      const isActive = btnCam === activeCam;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+    }
+  }
+
+  function renderCameraFilterPills(totalActiveCount) {
+    if (!cameraFilterPills) return;
+    cameraFilterPills.innerHTML = "";
+    const fallbackTotal = camerasCache.reduce((sum, c) => sum + (Number(c.segment_count) || 0), 0);
+    const totalCount = Number.isFinite(Number(totalActiveCount)) ? Number(totalActiveCount) : fallbackTotal;
+
+    const allBtn = document.createElement("button");
+    allBtn.type = "button";
+    allBtn.className = "cam-pill cam-filter-pill";
+    allBtn.dataset.cameraId = "";
+    allBtn.title = "Show clips from all cameras";
+    const allLabel = document.createElement("span");
+    allLabel.textContent = "All Cameras";
+    const allCount = document.createElement("span");
+    allCount.className = "cam-pill-count";
+    allCount.textContent = String(totalCount);
+    allBtn.appendChild(allLabel);
+    allBtn.appendChild(allCount);
+    allBtn.addEventListener("click", () => setCameraFilter("", { toggle: false }));
+    cameraFilterPills.appendChild(allBtn);
+
+    for (const cam of camerasCache) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `cam-pill cam-filter-pill ${cameraColorClass(cam.id)}`;
+      btn.dataset.cameraId = cam.id;
+      btn.title = `Filter clips by ${cam.name}`;
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = cam.name;
+      const countSpan = document.createElement("span");
+      countSpan.className = "cam-pill-count";
+      countSpan.textContent = String(cam.segment_count ?? 0);
+      btn.appendChild(nameSpan);
+      btn.appendChild(countSpan);
+      btn.addEventListener("click", () => setCameraFilter(cam.id));
+      cameraFilterPills.appendChild(btn);
+    }
+
+    syncCameraFilterPills();
+  }
+
+  function setCameraFilter(camId, options = {}) {
+    const target = String(camId || "");
+    const shouldToggle = options.toggle !== false;
+    const nextValue = shouldToggle && target !== "" && filterCamera.value === target ? "" : target;
+    if (nextValue !== "" && !Array.from(filterCamera.options).some((opt) => opt.value === nextValue)) {
+      const opt = document.createElement("option");
+      opt.value = nextValue;
+      opt.textContent = cameraName(nextValue);
+      filterCamera.appendChild(opt);
+    }
+    filterCamera.value = nextValue;
+    syncCameraFilterPills();
+    resetPageAndLoad();
+    if (options.scrollToSegments && segmentsSection && typeof segmentsSection.scrollIntoView === "function") {
+      segmentsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   async function loadStatus() {
@@ -289,12 +380,18 @@
 
       const hdr = document.createElement("div");
       hdr.className = "cam-card-header";
-      const title = document.createElement("strong");
-      title.textContent = cam.name;
+      const camPill = document.createElement("button");
+      camPill.type = "button";
+      camPill.className = `cam-pill ${cameraColorClass(cam.id)}`;
+      camPill.textContent = cam.name;
+      camPill.title = `Filter clips by ${cam.name}`;
+      camPill.addEventListener("click", () => {
+        setCameraFilter(cam.id, { toggle: false, scrollToSegments: true });
+      });
       const badge = document.createElement("span");
       badge.className = `badge ${statusBadgeClass(cam.status)}`;
       badge.textContent = cam.status;
-      hdr.appendChild(title);
+      hdr.appendChild(camPill);
       hdr.appendChild(badge);
       card.appendChild(hdr);
 
@@ -319,7 +416,14 @@
       camerasGrid.appendChild(card);
     }
 
+    if (prevSelected && !Array.from(filterCamera.options).some((opt) => opt.value === prevSelected)) {
+      const extraOpt = document.createElement("option");
+      extraOpt.value = prevSelected;
+      extraOpt.textContent = cameraName(prevSelected);
+      filterCamera.appendChild(extraOpt);
+    }
     filterCamera.value = prevSelected;
+    renderCameraFilterPills(data.storage ? data.storage.active_count : undefined);
     renderLiveGrid();
   }
 
@@ -378,7 +482,14 @@
       tr.appendChild(tdTime);
 
       const tdCam = document.createElement("td");
-      tdCam.textContent = cameraName(seg.camera_id);
+      const camLabel = cameraName(seg.camera_id);
+      const camBtn = document.createElement("button");
+      camBtn.type = "button";
+      camBtn.className = `cam-pill ${cameraColorClass(seg.camera_id)}`;
+      camBtn.textContent = camLabel;
+      camBtn.title = `Filter clips by ${camLabel}`;
+      camBtn.addEventListener("click", () => setCameraFilter(seg.camera_id));
+      tdCam.appendChild(camBtn);
       tr.appendChild(tdCam);
 
       const tdDur = document.createElement("td");
@@ -485,7 +596,15 @@
       ? ` · Motion (${seg.motion_events} events, peak ${((seg.motion_score || 0) * 100).toFixed(1)}%)`
       : "";
     playerSection.classList.remove("hidden");
-    playerTitle.textContent = `${camLabel} — ${fmtLocalTime(seg.started_at)}`;
+    playerTitle.innerHTML = "";
+    const playerCamPill = document.createElement("span");
+    playerCamPill.className = `cam-pill ${cameraColorClass(seg.camera_id)}`;
+    playerCamPill.textContent = camLabel;
+    const playerTimeSpan = document.createElement("span");
+    playerTimeSpan.textContent = `— ${fmtLocalTime(seg.started_at)}`;
+    playerTitle.appendChild(playerCamPill);
+    playerTitle.appendChild(document.createTextNode(" "));
+    playerTitle.appendChild(playerTimeSpan);
     playerTitle.title = seg.started_at;
     playerMeta.textContent =
       `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)}${motionTag} · ${seg.segment_id}`;
@@ -684,7 +803,9 @@
     loadSegments().catch(console.error);
   }
 
-  filterCamera.addEventListener("change", resetPageAndLoad);
+  filterCamera.addEventListener("change", () => {
+    setCameraFilter(filterCamera.value, { toggle: false });
+  });
   filterMotion.addEventListener("change", resetPageAndLoad);
   filterPinned.addEventListener("change", resetPageAndLoad);
   filterSince.addEventListener("change", resetPageAndLoad);

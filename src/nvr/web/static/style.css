@@ -441,4 +441,154 @@ tbody tr.playing-row td:first-child {
   font-weight: 600;
 }
 
+#player-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.camera-filter-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.camera-filter-pills:empty {
+  display: none;
+}
+
+.cam-pill {
+  --pill-bg: rgba(148, 163, 184, 0.16);
+  --pill-bg-hover: rgba(148, 163, 184, 0.28);
+  --pill-fg: #e2e8f0;
+  --pill-border: rgba(148, 163, 184, 0.38);
+  --pill-ring: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pill-border);
+  background: var(--pill-bg);
+  color: var(--pill-fg);
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+button.cam-pill {
+  cursor: pointer;
+}
+
+button.cam-pill:hover:not(:disabled) {
+  background: var(--pill-bg-hover);
+  border-color: var(--pill-ring);
+  color: var(--pill-fg);
+}
+
+.cam-pill-count {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(15, 20, 25, 0.45);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.cam-filter-pill {
+  padding: 5px 12px;
+  font-size: 0.84rem;
+}
+
+.cam-filter-pill.active,
+button.cam-filter-pill.active:hover:not(:disabled) {
+  background: var(--pill-bg-hover);
+  border-color: var(--pill-ring);
+  box-shadow: 0 0 0 2px var(--pill-border);
+  opacity: 1;
+}
+
+.camera-filter-pills.has-active-camera .cam-filter-pill:not(.active) {
+  opacity: 0.48;
+}
+
+.camera-filter-pills.has-active-camera button.cam-filter-pill:not(.active):hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+/* 8-color distinct camera palette (visually distinct from .badge-motion blue) */
+.cam-color-0 {
+  --pill-bg: rgba(16, 185, 129, 0.18);
+  --pill-bg-hover: rgba(16, 185, 129, 0.32);
+  --pill-fg: #6ee7b7;
+  --pill-border: rgba(52, 211, 153, 0.45);
+  --pill-ring: #34d399;
+}
+
+.cam-color-1 {
+  --pill-bg: rgba(168, 85, 247, 0.2);
+  --pill-bg-hover: rgba(168, 85, 247, 0.34);
+  --pill-fg: #d8b4fe;
+  --pill-border: rgba(192, 132, 252, 0.48);
+  --pill-ring: #c084fc;
+}
+
+.cam-color-2 {
+  --pill-bg: rgba(245, 158, 11, 0.18);
+  --pill-bg-hover: rgba(245, 158, 11, 0.32);
+  --pill-fg: #fcd34d;
+  --pill-border: rgba(251, 191, 36, 0.45);
+  --pill-ring: #fbbf24;
+}
+
+.cam-color-3 {
+  --pill-bg: rgba(244, 63, 94, 0.18);
+  --pill-bg-hover: rgba(244, 63, 94, 0.32);
+  --pill-fg: #fda4af;
+  --pill-border: rgba(251, 113, 133, 0.45);
+  --pill-ring: #fb7185;
+}
+
+.cam-color-4 {
+  --pill-bg: rgba(6, 182, 212, 0.18);
+  --pill-bg-hover: rgba(6, 182, 212, 0.32);
+  --pill-fg: #67e8f9;
+  --pill-border: rgba(34, 211, 238, 0.45);
+  --pill-ring: #22d3ee;
+}
+
+.cam-color-5 {
+  --pill-bg: rgba(249, 115, 22, 0.18);
+  --pill-bg-hover: rgba(249, 115, 22, 0.32);
+  --pill-fg: #fdba74;
+  --pill-border: rgba(251, 146, 60, 0.45);
+  --pill-ring: #fb923c;
+}
+
+.cam-color-6 {
+  --pill-bg: rgba(132, 204, 22, 0.18);
+  --pill-bg-hover: rgba(132, 204, 22, 0.32);
+  --pill-fg: #bef264;
+  --pill-border: rgba(163, 230, 53, 0.45);
+  --pill-ring: #a3e635;
+}
+
+.cam-color-7 {
+  --pill-bg: rgba(129, 140, 248, 0.2);
+  --pill-bg-hover: rgba(129, 140, 248, 0.34);
+  --pill-fg: #c7d2fe;
+  --pill-border: rgba(165, 180, 252, 0.48);
+  --pill-ring: #818cf8;
+}
+
 

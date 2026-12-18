@@ -86,6 +86,7 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
             assert root_resp.headers["x-frame-options"] == "DENY"
             root_html = root_resp.text
             for expected_marker in (
+                'id="camera-filter-pills"',
                 'id="filter-since"',
                 'id="filter-until"',
                 'id="btn-clear-dates"',
@@ -97,8 +98,8 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
                 'data-speed="1"',
                 'data-speed="2"',
                 'data-speed="4"',
-                "/static/style.css?v=9",
-                "/static/app.js?v=9",
+                "/static/style.css?v=10",
+                "/static/app.js?v=10",
             ):
                 assert expected_marker in root_html
 
@@ -280,5 +281,46 @@ def test_dashboard_playback_speed_and_autonext_static_assets(tmp_path: Path) -> 
                 "findNextChronologicalSegment",
             ):
                 assert js_marker in js_resp.text
+    finally:
+        db.close()
+
+
+def test_camera_filter_pills_and_color_palette_assets(tmp_path: Path) -> None:
+    app, _cfg, db, _master_key, _plaintext = _setup_test_app(tmp_path)
+    try:
+        with TestClient(app, base_url="https://testserver") as client:
+            html_resp = client.get("/")
+            assert html_resp.status_code == 200
+            html = html_resp.text
+            assert (
+                '<div id="camera-filter-pills" class="camera-filter-pills" '
+                'role="group" aria-label="Filter by camera"></div>'
+            ) in html
+            assert "/static/style.css?v=10" in html
+            assert "/static/app.js?v=10" in html
+
+            css_resp = client.get("/static/style.css")
+            assert css_resp.status_code == 200
+            css = css_resp.text
+            assert ".camera-filter-pills" in css
+            assert ".cam-pill" in css
+            assert ".cam-filter-pill" in css
+            for idx in range(8):
+                assert f".cam-color-{idx}" in css
+
+            js_resp = client.get("/static/app.js")
+            assert js_resp.status_code == 200
+            js = js_resp.text
+            for js_marker in (
+                "cameraColorClass",
+                "setCameraFilter",
+                "renderCameraFilterPills",
+                "syncCameraFilterPills",
+                "camera-filter-pills",
+                "All Cameras",
+                "Filter clips by ",
+                "cam-color-",
+            ):
+                assert js_marker in js
     finally:
         db.close()
