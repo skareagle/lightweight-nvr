@@ -2,6 +2,8 @@
   let csrfToken = null;
   let currentSegment = null;
   let camerasCache = [];
+  let liveEnabled = true;
+  let renderedLiveKey = "";
 
   const loginView = document.getElementById("login-view");
   const dashboardView = document.getElementById("dashboard-view");
@@ -11,6 +13,8 @@
   const diskAlert = document.getElementById("disk-alert");
   const verifyBanner = document.getElementById("verify-banner");
   const camerasGrid = document.getElementById("cameras-grid");
+  const liveGrid = document.getElementById("live-grid");
+  const btnToggleLive = document.getElementById("btn-toggle-live");
   const filterCamera = document.getElementById("filter-camera");
   const filterPinned = document.getElementById("filter-pinned");
   const segmentsTbody = document.getElementById("segments-tbody");
@@ -63,8 +67,141 @@
     return resp.json();
   }
 
+  function stopAllLiveStreams() {
+    for (const img of liveGrid.querySelectorAll("img.live-img")) {
+      img.removeAttribute("src");
+      delete img.dataset.streaming;
+      img.classList.add("hidden");
+    }
+    for (const ph of liveGrid.querySelectorAll(".live-placeholder")) {
+      ph.textContent = liveEnabled ? "Connecting live feed..." : "Live view paused";
+      ph.classList.remove("hidden");
+    }
+    for (const b of liveGrid.querySelectorAll(".live-badge")) {
+      b.className = "badge live-badge badge-warn";
+      b.textContent = "PAUSED";
+    }
+  }
+
+  function syncLiveStreams() {
+    btnToggleLive.textContent = liveEnabled ? "Pause Live" : "Resume Live";
+    const shouldStream = Boolean(csrfToken) && liveEnabled && !document.hidden;
+    if (!shouldStream) {
+      stopAllLiveStreams();
+      return;
+    }
+    for (const tile of liveGrid.querySelectorAll(".live-tile")) {
+      const camId = tile.dataset.cameraId;
+      const img = tile.querySelector("img.live-img");
+      const ph = tile.querySelector(".live-placeholder");
+      const badge = tile.querySelector(".live-badge");
+      if (!img || !camId) continue;
+      if (img.dataset.streaming !== "1") {
+        ph.textContent = "Connecting live feed...";
+        ph.classList.remove("hidden");
+        img.dataset.streaming = "1";
+        img.src = `/api/cameras/${encodeURIComponent(camId)}/live.mjpeg?t=${Date.now()}`;
+      }
+      if (badge) {
+        badge.className = "badge live-badge badge-ok";
+        badge.textContent = "LIVE";
+      }
+    }
+  }
+
+  function renderLiveGrid() {
+    const enabledCams = camerasCache.filter((c) => c.enabled);
+    const key = enabledCams.map((c) => `${c.id}:${c.name}`).join("|");
+    if (key !== renderedLiveKey) {
+      stopAllLiveStreams();
+      liveGrid.innerHTML = "";
+      renderedLiveKey = key;
+
+      if (enabledCams.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "No enabled cameras configured.";
+        liveGrid.appendChild(empty);
+        return;
+      }
+
+      for (const cam of enabledCams) {
+        const tile = document.createElement("div");
+        tile.className = "live-tile";
+        tile.dataset.cameraId = cam.id;
+
+        const hdr = document.createElement("div");
+        hdr.className = "live-tile-header";
+        const title = document.createElement("strong");
+        title.textContent = cam.name;
+
+        const actions = document.createElement("div");
+        actions.className = "live-tile-actions";
+        const badge = document.createElement("span");
+        badge.className = "badge live-badge badge-ok";
+        badge.textContent = "LIVE";
+
+        const expandBtn = document.createElement("button");
+        expandBtn.textContent = "Expand";
+        expandBtn.addEventListener("click", () => {
+          tile.classList.toggle("expanded");
+          expandBtn.textContent = tile.classList.contains("expanded") ? "Shrink" : "Expand";
+        });
+
+        const fsBtn = document.createElement("button");
+        fsBtn.textContent = "Fullscreen";
+        fsBtn.addEventListener("click", () => {
+          const wrap = tile.querySelector(".live-frame-wrap");
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          } else if (wrap && wrap.requestFullscreen) {
+            wrap.requestFullscreen().catch(() => {});
+          }
+        });
+
+        actions.appendChild(badge);
+        actions.appendChild(expandBtn);
+        actions.appendChild(fsBtn);
+        hdr.appendChild(title);
+        hdr.appendChild(actions);
+        tile.appendChild(hdr);
+
+        const wrap = document.createElement("div");
+        wrap.className = "live-frame-wrap";
+        const ph = document.createElement("div");
+        ph.className = "live-placeholder";
+        ph.textContent = "Connecting live feed...";
+
+        const img = document.createElement("img");
+        img.className = "live-img hidden";
+        img.alt = `${cam.name} live stream`;
+        img.addEventListener("load", () => {
+          ph.classList.add("hidden");
+          img.classList.remove("hidden");
+        });
+        img.addEventListener("error", () => {
+          delete img.dataset.streaming;
+          img.classList.add("hidden");
+          ph.textContent = "Stream unavailable — click Refresh or Resume Live";
+          ph.classList.remove("hidden");
+        });
+        img.addEventListener("click", () => {
+          tile.classList.toggle("expanded");
+          expandBtn.textContent = tile.classList.contains("expanded") ? "Shrink" : "Expand";
+        });
+
+        wrap.appendChild(ph);
+        wrap.appendChild(img);
+        tile.appendChild(wrap);
+        liveGrid.appendChild(tile);
+      }
+    }
+    syncLiveStreams();
+  }
+
   function showLogin() {
     csrfToken = null;
+    stopAllLiveStreams();
     videoPlayer.removeAttribute("src");
     videoPlayer.load();
     dashboardView.classList.add("hidden");
@@ -80,6 +217,11 @@
     if (st === "recording") return "badge-ok";
     if (st === "paused_disk" || st === "error") return "badge-danger";
     return "badge-warn";
+  }
+
+  function cameraName(cameraId) {
+    const found = camerasCache.find((c) => c.id === cameraId);
+    return found ? found.name : cameraId;
   }
 
   async function loadStatus() {
@@ -98,7 +240,7 @@
     for (const cam of camerasCache) {
       const opt = document.createElement("option");
       opt.value = cam.id;
-      opt.textContent = `${cam.name} (${cam.id})`;
+      opt.textContent = cam.name;
       filterCamera.appendChild(opt);
 
       const card = document.createElement("div");
@@ -117,7 +259,7 @@
 
       const details = document.createElement("div");
       details.className = "muted";
-      details.textContent = `ID: ${cam.id} · ${cam.segment_count} clips · ${fmtBytes(cam.total_bytes)}`;
+      details.textContent = `${cam.segment_count} clips · ${fmtBytes(cam.total_bytes)}`;
       card.appendChild(details);
 
       if (cam.last_frame_at) {
@@ -136,6 +278,7 @@
     }
 
     filterCamera.value = prevSelected;
+    renderLiveGrid();
   }
 
   async function loadSegments() {
@@ -154,7 +297,7 @@
       tr.appendChild(tdTime);
 
       const tdCam = document.createElement("td");
-      tdCam.textContent = seg.camera_id;
+      tdCam.textContent = cameraName(seg.camera_id);
       tr.appendChild(tdCam);
 
       const tdDur = document.createElement("td");
@@ -189,11 +332,11 @@
 
   function selectSegment(seg) {
     currentSegment = seg;
+    const camLabel = cameraName(seg.camera_id);
     playerSection.classList.remove("hidden");
-    playerTitle.textContent = seg.segment_id;
+    playerTitle.textContent = `${camLabel} — ${seg.started_at.slice(0, 19).replace("T", " ")} UTC`;
     playerMeta.textContent =
-      `${seg.camera_id} · ${seg.started_at.slice(0, 19).replace("T", " ")} UTC · ` +
-      `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)}`;
+      `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)} · ${seg.segment_id}`;
     pinNoteInput.value = seg.pin_note || "";
     btnTogglePin.textContent = seg.pinned ? "Unpin" : "Pin";
     btnDeleteClip.disabled = seg.pinned;
@@ -203,7 +346,8 @@
   }
 
   async function refreshAll() {
-    await Promise.all([loadStatus(), loadSegments()]);
+    await loadStatus();
+    await loadSegments();
   }
 
   loginForm.addEventListener("submit", async (evt) => {
@@ -313,6 +457,15 @@
     } catch (err) {
       alert(err.message);
     }
+  });
+
+  btnToggleLive.addEventListener("click", () => {
+    liveEnabled = !liveEnabled;
+    syncLiveStreams();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    syncLiveStreams();
   });
 
   filterCamera.addEventListener("change", () => loadSegments().catch(console.error));

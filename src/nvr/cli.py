@@ -31,7 +31,7 @@ from nvr.crypto import (
     save_master_key,
 )
 from nvr.db import Database
-from nvr.logging_utils import configure_logging
+from nvr.logging_utils import configure_logging, get_scrub_filter
 from nvr.recorder import probe_rtsp_camera
 from nvr.retention import RetentionManager
 from nvr.service import NVRService
@@ -267,7 +267,12 @@ def camera_test(
         if cam is None:
             console.print(f"[red]Camera not found:[/red] {camera_id}")
             raise typer.Exit(code=1)
-        info = probe_rtsp_camera(cam, vault)
+        try:
+            info = probe_rtsp_camera(cam, vault)
+        except Exception as exc:
+            safe_err = get_scrub_filter().scrub(f"{type(exc).__name__}: {exc}")
+            console.print(f"[red]Camera probe failed:[/red] {safe_err}")
+            raise typer.Exit(code=1)
         console.print_json(data=info)
     finally:
         db.close()

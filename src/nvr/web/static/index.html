@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Local NVR</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/style.css?v=3" />
 </head>
 <body>
   <div id="login-view" class="centered-card hidden">
@@ -41,6 +41,16 @@
       <section>
         <h2>Cameras</h2>
         <div id="cameras-grid" class="grid"></div>
+      </section>
+
+      <section id="live-section" class="card">
+        <div class="section-header">
+          <h2>Live View</h2>
+          <div class="filters">
+            <button id="btn-toggle-live" class="btn-secondary">Pause Live</button>
+          </div>
+        </div>
+        <div id="live-grid" class="live-grid"></div>
       </section>
 
       <section id="player-section" class="card hidden">
@@ -92,6 +102,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

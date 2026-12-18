@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import re
 import shutil
 import threading
 import time
 from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,7 @@ from pydantic import BaseModel
 from nvr.config import NVRConfig
 from nvr.crypto import IntegrityError, SegmentCryptoReader, verify_password
 from nvr.db import Database
+from nvr.live import LiveStreamHub
 from nvr.retention import RetentionManager
 from nvr.verify import verify_integrity
 
@@ -139,9 +141,14 @@ def create_app(
     master_key: bytes,
     retention_manager: RetentionManager,
     disk_paused_event: threading.Event,
+    live_hub: LiveStreamHub | None = None,
+    stop_event: threading.Event | None = None,
 ) -> FastAPI:
     """Construct the local NVR FastAPI application."""
     app = FastAPI(title="Local NVR", docs_url=None, redoc_url=None, openapi_url=None)
+    hub = live_hub if live_hub is not None else LiveStreamHub()
+    svc_stop = stop_event if stop_event is not None else threading.Event()
+    known_camera_ids = {cam.id for cam in config.cameras}
     rate_limiter = LoginRateLimiter(
         max_attempts=config.security.login_rate_limit_attempts,
         window_sec=config.security.login_rate_limit_window_sec,
@@ -519,5 +526,65 @@ def create_app(
             "disk_paused": report.disk_paused,
             "disk_free_bytes": report.disk_free_bytes,
         }
+
+    @app.get("/api/cameras/{camera_id}/snapshot.jpg")
+    async def camera_snapshot(
+        camera_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> Response:
+        if camera_id not in known_camera_ids:
+            raise HTTPException(status_code=404, detail="Camera not found")
+
+        with hub.viewer_session(camera_id):
+            seq, jpeg = hub.get_latest_frame(camera_id)
+            deadline = time.monotonic() + 3.0
+            while jpeg is None and not svc_stop.is_set() and time.monotonic() < deadline:
+                seq, jpeg = await asyncio.to_thread(hub.wait_for_frame, camera_id, seq, 0.5)
+
+        if jpeg is None:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No live frame available yet",
+            )
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.get("/api/cameras/{camera_id}/live.mjpeg")
+    async def camera_live_mjpeg(
+        camera_id: str,
+        request: Request,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> StreamingResponse:
+        if camera_id not in known_camera_ids:
+            raise HTTPException(status_code=404, detail="Camera not found")
+
+        async def _mjpeg_stream() -> AsyncIterator[bytes]:
+            with hub.viewer_session(camera_id):
+                last_seq = 0
+                while not svc_stop.is_set():
+                    if await request.is_disconnected():
+                        break
+                    seq, jpeg = await asyncio.to_thread(
+                        hub.wait_for_frame, camera_id, last_seq, 0.5
+                    )
+                    if jpeg is not None and seq > last_seq:
+                        last_seq = seq
+                        yield (
+                            b"--frame\r\n"
+                            b"Content-Type: image/jpeg\r\n"
+                            b"Content-Length: "
+                            + str(len(jpeg)).encode("ascii")
+                            + b"\r\n\r\n"
+                            + jpeg
+                            + b"\r\n"
+                        )
+
+        return StreamingResponse(
+            _mjpeg_stream(),
+            media_type="multipart/x-mixed-replace; boundary=frame",
+            headers={
+                "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+            },
+        )
 
     return app

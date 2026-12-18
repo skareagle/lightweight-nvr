@@ -12,6 +12,7 @@ import uvicorn
 from nvr.config import NVRConfig, check_file_permissions, ensure_secure_dir
 from nvr.crypto import SecretsVault
 from nvr.db import Database
+from nvr.live import LiveStreamHub
 from nvr.recorder import CameraRecorder, recover_incomplete_segments
 from nvr.retention import RetentionManager
 from nvr.tls import generate_self_signed_cert
@@ -37,6 +38,7 @@ class NVRService:
         self.vault = vault
         self.stop_event = threading.Event()
         self.disk_paused_event = threading.Event()
+        self.live_hub = LiveStreamHub()
         self.retention = RetentionManager(config, db, self.disk_paused_event)
         self._recorders: list[CameraRecorder] = []
         self._retention_thread: threading.Thread | None = None
@@ -101,6 +103,7 @@ class NVRService:
                     vault=self.vault,
                     disk_paused_event=self.disk_paused_event,
                     stop_event=self.stop_event,
+                    live_hub=self.live_hub,
                 )
                 rec.start()
                 self._recorders.append(rec)
@@ -122,12 +125,15 @@ class NVRService:
                     master_key=self.master_key,
                     retention_manager=self.retention,
                     disk_paused_event=self.disk_paused_event,
+                    live_hub=self.live_hub,
+                    stop_event=self.stop_event,
                 )
                 uv_kwargs: dict[str, Any] = {
                     "host": self.config.web.host,
                     "port": self.config.web.port,
                     "log_config": None,
                     "access_log": True,
+                    "timeout_graceful_shutdown": 3,
                 }
                 if self.config.web.tls_enabled:
                     cert_file, key_file = self._ensure_tls_files()

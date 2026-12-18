@@ -26,6 +26,7 @@ from nvr.crypto import (
     parse_header,
 )
 from nvr.db import Database, utc_now_iso
+from nvr.live import LiveJpegTranscoder, LiveStreamHub
 from nvr.logging_utils import get_scrub_filter, register_secret
 
 logger = logging.getLogger("nvr.recorder")
@@ -103,6 +104,7 @@ class _ActiveSegment:
     last_video_dts: int | None = None
     audio_base_dts: int | None = None
     last_audio_dts: int | None = None
+    audio_samples_written: int = 0
 
 
 class CameraRecorder:
@@ -118,6 +120,7 @@ class CameraRecorder:
         vault: SecretsVault | None,
         disk_paused_event: threading.Event,
         stop_event: threading.Event,
+        live_hub: LiveStreamHub | None = None,
     ) -> None:
         self.config = config
         self.camera = camera
@@ -126,6 +129,7 @@ class CameraRecorder:
         self.vault = vault
         self.disk_paused_event = disk_paused_event
         self.stop_event = stop_event
+        self.live_hub = live_hub
         self._thread: threading.Thread | None = None
         self._reconnect_count = 0
 
@@ -342,6 +346,7 @@ class CameraRecorder:
             timeout=(self.camera.io_timeout_sec, self.camera.io_timeout_sec),
         )
         active: _ActiveSegment | None = None
+        live_transcoder: LiveJpegTranscoder | None = None
         last_state_update = 0.0
         try:
             if not in_container.streams.video:
@@ -361,6 +366,19 @@ class CameraRecorder:
                     pkt.pts = pkt.dts
 
                 if pkt.stream.index == in_video.index:
+                    if self.live_hub is not None and self.live_hub.has_viewers(self.camera.id):
+                        try:
+                            if live_transcoder is None:
+                                live_transcoder = LiveJpegTranscoder(in_video)
+                            jpeg = live_transcoder.push_packet(bytes(pkt), bool(pkt.is_keyframe))
+                            if jpeg is not None:
+                                self.live_hub.publish_frame(self.camera.id, jpeg)
+                        except Exception as exc:
+                            logger.debug("Live view decode skipped packet on %s: %s", self.camera.id, exc)
+                            live_transcoder = None
+                    elif live_transcoder is not None:
+                        live_transcoder = None
+
                     now_mono = time.monotonic()
                     if active is None:
                         if not pkt.is_keyframe:
@@ -426,6 +444,8 @@ class CameraRecorder:
                     elif self.camera.audio_mode == "aac" and active.audio_resampler is not None:
                         for frame in pkt.decode():
                             for resampled in active.audio_resampler.resample(frame):
+                                resampled.pts = active.audio_samples_written
+                                active.audio_samples_written += resampled.samples
                                 for enc_pkt in active.out_audio.encode(resampled):
                                     active.out_container.mux(enc_pkt)
         finally:

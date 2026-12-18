@@ -17,6 +17,7 @@ from nvr.crypto import (
     hash_password,
 )
 from nvr.db import Database
+from nvr.live import LiveStreamHub
 from nvr.retention import RetentionManager
 from nvr.verify import verify_integrity
 from nvr.web.app import create_app
@@ -34,6 +35,8 @@ def _setup_test_app(tmp_path: Path):
     db.upsert_admin_user("admin", hash_password("StrongLocalPass!99"))
     disk_paused = threading.Event()
     retention = RetentionManager(cfg, db, disk_paused)
+    live_hub = LiveStreamHub()
+    live_hub.publish_frame("cam1", b"\xff\xd8\xff\xe0testjpeg\xff\xd9")
 
     # Create a 10 KiB encrypted segment (3 AEAD chunks at chunk_size=4096)
     plaintext = os.urandom(10_000)
@@ -66,6 +69,7 @@ def _setup_test_app(tmp_path: Path):
         master_key=master_key,
         retention_manager=retention,
         disk_paused_event=disk_paused,
+        live_hub=live_hub,
     )
     return app, cfg, db, master_key, plaintext
 
@@ -86,7 +90,7 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
             assert health.headers["cache-control"] == "no-store"
 
             # 2. Protected routes reject unauthenticated access
-            for path in ("/api/status", "/api/segments", "/api/segments/seg_web_1/stream"):
+            for path in ("/api/status", "/api/segments", "/api/segments/seg_web_1/stream", "/api/cameras/cam1/snapshot.jpg", "/api/cameras/cam1/live.mjpeg"):
                 assert client.get(path).status_code == 401
             assert client.post("/api/integrity/verify", json={}).status_code == 401
 
@@ -119,8 +123,13 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
                 assert "SameSite=strict" in set_cookie or "SameSite=Strict" in set_cookie
                 assert "Secure" in set_cookie
 
-                # Status & segments
+                # Status, live snapshot, & segments
                 assert client2.get("/api/status").status_code == 200
+                snap = client2.get("/api/cameras/cam1/snapshot.jpg")
+                assert snap.status_code == 200
+                assert snap.headers["content-type"] == "image/jpeg"
+                assert snap.content.startswith(b"\xff\xd8\xff")
+                assert client2.get("/api/cameras/unknown/snapshot.jpg").status_code == 404
                 segs = client2.get("/api/segments").json()["segments"]
                 assert len(segs) == 1
 
