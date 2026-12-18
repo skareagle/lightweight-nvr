@@ -9,7 +9,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nvr.config import NVRConfig, ensure_secure_dir
+from nvr.config import CameraConfig, NVRConfig, ensure_secure_dir
 from nvr.db import Database, SegmentRecord
 
 logger = logging.getLogger("nvr.retention")
@@ -42,7 +42,15 @@ class RetentionManager:
         self.db = db
         self.disk_paused_event = disk_paused_event or threading.Event()
         self._lock = threading.Lock()
-        self._camera_map = {cam.id: cam for cam in config.cameras}
+        self._camera_map: dict[str, CameraConfig] = {cam.id: cam for cam in config.cameras}
+
+    def register_camera(self, camera: CameraConfig) -> None:
+        """Register or update per-camera retention overrides."""
+        self._camera_map[camera.id] = camera
+
+    def unregister_camera(self, camera_id: str) -> None:
+        """Remove per-camera retention overrides."""
+        self._camera_map.pop(camera_id, None)
 
     def _max_age_days_for(self, camera_id: str) -> float:
         cam = self._camera_map.get(camera_id)

@@ -10,6 +10,7 @@ A barebones, security-focused local Network Video Recorder (NVR) for continuousl
 - **Rolling Retention & Clip Pinning**: Automatic pruning by per-camera age, per-camera storage cap, global storage cap, and filesystem free-space floor—while pinned clips are never deleted.
 - **Keyframe Motion Tagging & Filtering**: Lightweight in-process keyframe motion detector (`80×45` area-averaged grayscale background model) tags 24/7 clips with motion badges and peak scores for one-click `Motion only` filtering (`--motion` in CLI).
 - **On-Demand Live View**: Authenticated multi-camera live dashboard stream (`/api/cameras/{id}/live.mjpeg`) tapping packets from the existing RTSP recorder connection—no duplicate camera RTSP sessions and zero decoder CPU when no viewer tab is active.
+- **In-Browser Camera Onboarding & Hot-Start**: Add or remove RTSP cameras directly from the Web UI (`+ Add Camera`) with built-in TP-Link Tapo (`/stream1` & `/stream2`, AAC audio) and Custom RTSP presets, one-click live stream probing, automatic `SecretsVault` (`secrets.enc`) encryption of credentials, and live hot-start/hot-stop recording without restarting the NVR.
 - **Authenticated Local Web UI + CLI**: Local HTTPS dashboard (`127.0.0.1:8443` by default) with HTTP `206` Range playback directly from encrypted segments, plus a full Typer CLI.
 - **Fast Scrubbing & Continuous Playback UX**: Browse clips in local timezone (with UTC hover tooltips), filter by `From`/`To` date-time ranges with paginated segment tables, jump directly to intra-clip motion events via `M:SS` timestamp chips, scrub at `1x`/`2x`/`4x` speed, and continuously auto-advance across chronological camera clips.
 
@@ -35,7 +36,7 @@ uv run nvr init --data-dir ./nvr-data
 
 This creates `./nvr-data` (`0700`) containing `config.toml`, `master.key`, `cert.pem`, `key.pem`, and `nvr.db` (all `0600`), plus `recordings/` (`0700`).
 
-3. Store RTSP camera credentials in the encrypted vault and register a camera (never put passwords inside `rtsp_url` in `config.toml`):
+3. Start the NVR and onboard cameras directly in the Web UI (`+ Add Camera` on `https://127.0.0.1:8443` supports IP/preset URL building, stream probing, vault encryption, and live hot-start), or configure via the CLI (never put passwords inside `rtsp_url` in `config.toml`):
 
 ```bash
 uv run nvr --config ./nvr-data/config.toml secret set front_door --username camuser

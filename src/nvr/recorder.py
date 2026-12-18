@@ -72,6 +72,20 @@ def resolve_camera_credentials(
     return creds
 
 
+def inject_rtsp_credentials(rtsp_url: str, username: str, password: str) -> str:
+    """Return RTSP URL with credentials injected in-memory only."""
+    if not username and not password:
+        return rtsp_url
+    if username:
+        register_secret(username)
+    if password:
+        register_secret(password)
+    parts = urlsplit(rtsp_url)
+    host_port = parts.netloc.split("@")[-1]
+    auth_netloc = f"{quote(username, safe='')}:{quote(password, safe='')}@{host_port}"
+    return urlunsplit((parts.scheme, auth_netloc, parts.path, parts.query, parts.fragment))
+
+
 def build_rtsp_url(camera: CameraConfig, vault: SecretsVault | None = None) -> str:
     """Build RTSP URL with resolved credentials injected in-memory only."""
     creds = resolve_camera_credentials(camera, vault)
@@ -79,10 +93,7 @@ def build_rtsp_url(camera: CameraConfig, vault: SecretsVault | None = None) -> s
         return camera.rtsp_url
 
     user, password = creds
-    parts = urlsplit(camera.rtsp_url)
-    host_port = parts.netloc.split("@")[-1]
-    auth_netloc = f"{quote(user, safe='')}:{quote(password, safe='')}@{host_port}"
-    return urlunsplit((parts.scheme, auth_netloc, parts.path, parts.query, parts.fragment))
+    return inject_rtsp_credentials(camera.rtsp_url, user, password)
 
 
 @dataclass
@@ -587,9 +598,17 @@ def recover_incomplete_segments(config: NVRConfig, db: Database) -> int:
     return recovered
 
 
-def probe_rtsp_camera(camera: CameraConfig, vault: SecretsVault | None = None) -> dict[str, Any]:
+def probe_rtsp_camera(
+    camera: CameraConfig,
+    vault: SecretsVault | None = None,
+    *,
+    credentials: tuple[str, str] | None = None,
+) -> dict[str, Any]:
     """Connect briefly to a camera's RTSP stream and return codec/resolution metadata."""
-    auth_url = build_rtsp_url(camera, vault)
+    if credentials is not None:
+        auth_url = inject_rtsp_credentials(camera.rtsp_url, credentials[0], credentials[1])
+    else:
+        auth_url = build_rtsp_url(camera, vault)
     container = av.open(
         auth_url,
         mode="r",

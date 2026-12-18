@@ -166,8 +166,14 @@ def run(
     no_recorder: bool = typer.Option(False, "--no-recorder", help="Run web dashboard without starting RTSP recorders."),
 ) -> None:
     """Start the NVR recorder daemon and local web dashboard."""
-    _, cfg, master_key, db, vault = _open_runtime(ctx)
-    service = NVRService(config=cfg, db=db, master_key=master_key, vault=vault)
+    cfg_path, cfg, master_key, db, vault = _open_runtime(ctx)
+    service = NVRService(
+        config=cfg,
+        db=db,
+        master_key=master_key,
+        vault=vault,
+        config_path=cfg_path,
+    )
     try:
         service.run(enable_web=not no_web, enable_recorder=not no_recorder)
     finally:

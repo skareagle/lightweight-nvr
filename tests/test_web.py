@@ -99,8 +99,8 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
                 'data-speed="2"',
                 'data-speed="4"',
                 '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />',
-                "/static/style.css?v=10",
-                "/static/app.js?v=10",
+                "/static/style.css?v=11",
+                "/static/app.js?v=11",
             ):
                 assert expected_marker in root_html
 
@@ -307,8 +307,8 @@ def test_camera_filter_pills_and_color_palette_assets(tmp_path: Path) -> None:
                 '<div id="camera-filter-pills" class="camera-filter-pills" '
                 'role="group" aria-label="Filter by camera"></div>'
             ) in html
-            assert "/static/style.css?v=10" in html
-            assert "/static/app.js?v=10" in html
+            assert "/static/style.css?v=11" in html
+            assert "/static/app.js?v=11" in html
 
             css_resp = client.get("/static/style.css")
             assert css_resp.status_code == 200

@@ -11,17 +11,19 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from nvr.config import NVRConfig
-from nvr.crypto import IntegrityError, SegmentCryptoReader, verify_password
+from nvr.config import CameraConfig, NVRConfig, save_config
+from nvr.crypto import IntegrityError, SecretsVault, SegmentCryptoReader, verify_password
 from nvr.db import Database
 from nvr.live import LiveStreamHub
+from nvr.logging_utils import get_scrub_filter, register_secret
+from nvr.recorder import probe_rtsp_camera
 from nvr.retention import RetentionManager
 from nvr.verify import verify_integrity
 
@@ -85,6 +87,36 @@ class PruneRequest(BaseModel):
     dry_run: bool = False
 
 
+class CameraTestRequest(BaseModel):
+    rtsp_url: str
+    username: str | None = None
+    password: str | None = None
+    rtsp_transport: Literal["tcp", "udp"] = "tcp"
+    io_timeout_sec: float = 8.0
+
+
+class CameraCreateRequest(BaseModel):
+    id: str | None = None
+    name: str
+    rtsp_url: str
+    username: str | None = None
+    password: str | None = None
+    rtsp_transport: Literal["tcp", "udp"] = "tcp"
+    segment_seconds: int = 300
+    audio_mode: Literal["copy", "aac", "none"] = "aac"
+    enabled: bool = True
+
+
+def _slugify_camera_id(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")[:48] or "camera"
+
+
+def _scrubbed_validation_detail(exc: ValidationError) -> str:
+    parts = [str(err.get("msg", "Invalid configuration")) for err in exc.errors()]
+    raw = "; ".join(parts) if parts else "Invalid camera configuration"
+    return get_scrub_filter().scrub(raw)
+
+
 def _parse_byte_range(range_header: str, total_size: int) -> tuple[int, int]:
     """Parse HTTP Range header into inclusive (start, end) byte bounds."""
     match = _RANGE_RE.match(range_header.strip())
@@ -143,16 +175,22 @@ def create_app(
     disk_paused_event: threading.Event,
     live_hub: LiveStreamHub | None = None,
     stop_event: threading.Event | None = None,
+    vault: SecretsVault | None = None,
+    config_path: Path | None = None,
+    camera_manager: Any | None = None,
 ) -> FastAPI:
     """Construct the local NVR FastAPI application."""
     app = FastAPI(title="Local NVR", docs_url=None, redoc_url=None, openapi_url=None)
     hub = live_hub if live_hub is not None else LiveStreamHub()
     svc_stop = stop_event if stop_event is not None else threading.Event()
-    known_camera_ids = {cam.id for cam in config.cameras}
+    cam_fallback_lock = threading.Lock()
     rate_limiter = LoginRateLimiter(
         max_attempts=config.security.login_rate_limit_attempts,
         window_sec=config.security.login_rate_limit_window_sec,
     )
+
+    def _is_known_camera(camera_id: str) -> bool:
+        return any(c.id == camera_id for c in config.cameras)
 
     @app.middleware("http")
     async def security_headers_middleware(request: Request, call_next: Any) -> Response:
@@ -275,6 +313,8 @@ def create_app(
                 {
                     "id": cam.id,
                     "name": cam.name,
+                    "rtsp_url": cam.rtsp_url,
+                    "audio_mode": cam.audio_mode,
                     "enabled": cam.enabled,
                     "segment_seconds": cam.segment_seconds,
                     "status": st.get("status", "disabled" if not cam.enabled else "idle"),
@@ -554,12 +594,209 @@ def create_app(
             "disk_free_bytes": report.disk_free_bytes,
         }
 
+    @app.post("/api/cameras/test")
+    async def api_test_camera(
+        body: CameraTestRequest,
+        session: dict[str, Any] = Depends(require_csrf),
+    ) -> dict[str, Any]:
+        if body.username:
+            register_secret(body.username)
+        if body.password:
+            register_secret(body.password)
+
+        try:
+            probe_cam = CameraConfig(
+                id="probe_tmp",
+                name="Probe",
+                rtsp_url=body.rtsp_url.strip(),
+                rtsp_transport=body.rtsp_transport,
+                io_timeout_sec=body.io_timeout_sec,
+            )
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=_scrubbed_validation_detail(exc),
+            ) from None
+
+        creds = (
+            (body.username or "", body.password or "")
+            if (body.username or body.password)
+            else None
+        )
+        try:
+            info = await asyncio.to_thread(
+                probe_rtsp_camera,
+                probe_cam,
+                None,
+                credentials=creds,
+            )
+        except Exception as exc:
+            safe_err = get_scrub_filter().scrub(f"{type(exc).__name__}: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"RTSP stream probe failed: {safe_err}",
+            ) from None
+
+        if not info.get("ok"):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="RTSP stream connected but contains no video track",
+            )
+        return {
+            "ok": True,
+            "video": info.get("video"),
+            "audio": info.get("audio"),
+        }
+
+    @app.post("/api/cameras", status_code=status.HTTP_201_CREATED)
+    async def api_add_camera(
+        body: CameraCreateRequest,
+        session: dict[str, Any] = Depends(require_csrf),
+    ) -> dict[str, Any]:
+        if body.username:
+            register_secret(body.username)
+        if body.password:
+            register_secret(body.password)
+
+        clean_name = body.name.strip()
+        if not clean_name:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Camera name must not be empty",
+            )
+
+        explicit_id = body.id.strip() if body.id and body.id.strip() else None
+        if explicit_id is not None:
+            if any(c.id == explicit_id for c in config.cameras):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Camera ID already exists: {explicit_id}",
+                )
+            cam_id = explicit_id
+        else:
+            base_id = _slugify_camera_id(clean_name)
+            existing_ids = {c.id for c in config.cameras}
+            cam_id = base_id
+            suffix = 2
+            while cam_id in existing_ids:
+                cam_id = f"{base_id}_{suffix}"
+                suffix += 1
+
+        try:
+            cam_cfg = CameraConfig(
+                id=cam_id,
+                name=clean_name,
+                rtsp_url=body.rtsp_url.strip(),
+                rtsp_transport=body.rtsp_transport,
+                segment_seconds=body.segment_seconds,
+                audio_mode=body.audio_mode,
+                enabled=body.enabled,
+            )
+        except ValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=_scrubbed_validation_detail(exc),
+            ) from None
+
+        if camera_manager is not None:
+            try:
+                added: CameraConfig = await asyncio.to_thread(
+                    camera_manager.add_camera,
+                    cam_cfg,
+                    body.username,
+                    body.password,
+                )
+            except ValueError as exc:
+                safe_msg = get_scrub_filter().scrub(str(exc))
+                err_code = (
+                    status.HTTP_409_CONFLICT
+                    if "already exists" in safe_msg.lower()
+                    else status.HTTP_400_BAD_REQUEST
+                )
+                raise HTTPException(status_code=err_code, detail=safe_msg) from None
+        else:
+            def _fallback_add() -> CameraConfig:
+                with cam_fallback_lock:
+                    if any(c.id == cam_cfg.id for c in config.cameras):
+                        raise ValueError(f"Camera ID already exists: {cam_cfg.id}")
+                    local_cam = cam_cfg
+                    if body.username or body.password:
+                        active_vault = vault or SecretsVault(
+                            config.resolved_secrets_file, master_key
+                        )
+                        secret_ref = local_cam.secret_ref or local_cam.id
+                        active_vault.set(secret_ref, body.username or "", body.password or "")
+                        local_cam = local_cam.model_copy(update={"secret_ref": secret_ref})
+                    config.cameras.append(local_cam)
+                    retention_manager._camera_map[local_cam.id] = local_cam
+                    if config_path is not None:
+                        save_config(config, config_path)
+                    if not local_cam.enabled:
+                        db.upsert_camera_state(camera_id=local_cam.id, status="disabled")
+                    return local_cam
+
+            try:
+                added = await asyncio.to_thread(_fallback_add)
+            except ValueError as exc:
+                safe_msg = get_scrub_filter().scrub(str(exc))
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=safe_msg,
+                ) from None
+
+        return {
+            "id": added.id,
+            "name": added.name,
+            "rtsp_url": added.rtsp_url,
+            "rtsp_transport": added.rtsp_transport,
+            "segment_seconds": added.segment_seconds,
+            "audio_mode": added.audio_mode,
+            "enabled": added.enabled,
+            "has_credentials": bool(added.secret_ref),
+        }
+
+    @app.delete("/api/cameras/{camera_id}")
+    async def api_delete_camera(
+        camera_id: str,
+        session: dict[str, Any] = Depends(require_csrf),
+    ) -> dict[str, Any]:
+        if camera_manager is not None:
+            removed = await asyncio.to_thread(camera_manager.remove_camera, camera_id)
+        else:
+            def _fallback_remove() -> bool:
+                with cam_fallback_lock:
+                    target = next((c for c in config.cameras if c.id == camera_id), None)
+                    if target is None:
+                        return False
+                    config.cameras = [c for c in config.cameras if c.id != camera_id]
+                    retention_manager._camera_map.pop(camera_id, None)
+                    if config_path is not None:
+                        save_config(config, config_path)
+                    if target.secret_ref is not None and not any(
+                        c.secret_ref == target.secret_ref for c in config.cameras
+                    ):
+                        active_vault = vault or (
+                            SecretsVault(config.resolved_secrets_file, master_key)
+                            if config.resolved_secrets_file.exists()
+                            else None
+                        )
+                        if active_vault is not None:
+                            active_vault.delete(target.secret_ref)
+                db.upsert_camera_state(camera_id=camera_id, status="stopped")
+                return True
+
+            removed = await asyncio.to_thread(_fallback_remove)
+
+        if not removed:
+            raise HTTPException(status_code=404, detail="Camera not found")
+        return {"removed": True, "camera_id": camera_id}
+
     @app.get("/api/cameras/{camera_id}/snapshot.jpg")
     async def camera_snapshot(
         camera_id: str,
         session: dict[str, Any] = Depends(require_session),
     ) -> Response:
-        if camera_id not in known_camera_ids:
+        if not _is_known_camera(camera_id):
             raise HTTPException(status_code=404, detail="Camera not found")
 
         with hub.viewer_session(camera_id):
@@ -581,13 +818,13 @@ def create_app(
         request: Request,
         session: dict[str, Any] = Depends(require_session),
     ) -> StreamingResponse:
-        if camera_id not in known_camera_ids:
+        if not _is_known_camera(camera_id):
             raise HTTPException(status_code=404, detail="Camera not found")
 
         async def _mjpeg_stream() -> AsyncIterator[bytes]:
             with hub.viewer_session(camera_id):
                 last_seq = 0
-                while not svc_stop.is_set():
+                while not svc_stop.is_set() and _is_known_camera(camera_id):
                     if await request.is_disconnected():
                         break
                     seq, jpeg = await asyncio.to_thread(

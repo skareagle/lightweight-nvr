@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Local NVR</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=1" />
-  <link rel="stylesheet" href="/static/style.css?v=10" />
+  <link rel="stylesheet" href="/static/style.css?v=11" />
 </head>
 <body>
   <div id="login-view" class="centered-card hidden">
@@ -40,7 +40,75 @@
       <section id="verify-banner" class="banner hidden"></section>
 
       <section>
-        <h2>Cameras</h2>
+        <div class="section-header">
+          <h2>Cameras</h2>
+          <button id="btn-show-add-camera" type="button" class="btn-secondary">+ Add Camera</button>
+        </div>
+
+        <div id="add-camera-card" class="card add-camera-card hidden">
+          <form id="add-camera-form" autocomplete="off">
+            <div class="add-camera-grid">
+              <div class="form-field">
+                <label for="cam-preset">Camera Type / Preset</label>
+                <select id="cam-preset" name="preset">
+                  <option value="tapo_main" selected>TP-Link Tapo — Main Stream (/stream1, AAC audio)</option>
+                  <option value="tapo_sub">TP-Link Tapo — Sub-Stream (/stream2, AAC audio)</option>
+                  <option value="custom">Custom RTSP URL</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="cam-name">Camera Name</label>
+                <input id="cam-name" name="name" type="text" placeholder="Garage Camera" maxlength="64" required />
+              </div>
+
+              <div id="cam-host-group" class="form-field">
+                <label for="cam-host">Camera IP / Host</label>
+                <input id="cam-host" name="host" type="text" placeholder="192.168.1.50" />
+                <span id="cam-url-preview" class="field-hint muted">rtsp://&lt;host&gt;:554/stream1</span>
+              </div>
+
+              <div id="cam-rtsp-url-group" class="form-field hidden">
+                <label for="cam-rtsp-url">RTSP URL</label>
+                <input id="cam-rtsp-url" name="rtsp_url" type="text" placeholder="rtsp://192.168.1.50:554/stream1" />
+                <span class="field-hint muted">Enter a credential-free URL; store username and password below.</span>
+              </div>
+
+              <div class="form-field">
+                <label for="cam-username">RTSP Username</label>
+                <input id="cam-username" name="username" type="text" placeholder="Camera account username" autocomplete="off" />
+              </div>
+
+              <div class="form-field">
+                <label for="cam-password">RTSP Password</label>
+                <input id="cam-password" name="password" type="password" placeholder="Camera account password" autocomplete="new-password" />
+              </div>
+
+              <div class="form-field">
+                <label for="cam-audio-mode">Audio Mode</label>
+                <select id="cam-audio-mode" name="audio_mode">
+                  <option value="aac" selected>AAC (transcode camera audio to AAC)</option>
+                  <option value="copy">Copy (stream-copy AAC/MP3)</option>
+                  <option value="none">None (video only)</option>
+                </select>
+              </div>
+
+              <div class="form-field">
+                <label for="cam-segment-seconds">Segment Seconds</label>
+                <input id="cam-segment-seconds" name="segment_seconds" type="number" min="2" max="86400" value="300" required />
+              </div>
+            </div>
+
+            <div id="add-camera-status" class="banner add-camera-status hidden"></div>
+
+            <div class="add-camera-actions">
+              <button id="btn-test-camera" type="button" class="btn-secondary">Test Stream</button>
+              <button id="btn-save-camera" type="submit" class="btn-accent">Add &amp; Start Recording</button>
+              <button id="btn-cancel-add-camera" type="button" class="btn-secondary">Cancel</button>
+            </div>
+          </form>
+        </div>
+
         <div id="cameras-grid" class="grid"></div>
       </section>
 
@@ -134,6 +202,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=11"></script>
 </body>
 </html>

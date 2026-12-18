@@ -17,6 +17,24 @@
   const diskAlert = document.getElementById("disk-alert");
   const verifyBanner = document.getElementById("verify-banner");
   const camerasGrid = document.getElementById("cameras-grid");
+  const btnShowAddCamera = document.getElementById("btn-show-add-camera");
+  const addCameraCard = document.getElementById("add-camera-card");
+  const addCameraForm = document.getElementById("add-camera-form");
+  const camPreset = document.getElementById("cam-preset");
+  const camName = document.getElementById("cam-name");
+  const camHostGroup = document.getElementById("cam-host-group");
+  const camHost = document.getElementById("cam-host");
+  const camUrlPreview = document.getElementById("cam-url-preview");
+  const camRtspUrlGroup = document.getElementById("cam-rtsp-url-group");
+  const camRtspUrl = document.getElementById("cam-rtsp-url");
+  const camUsername = document.getElementById("cam-username");
+  const camPassword = document.getElementById("cam-password");
+  const camAudioMode = document.getElementById("cam-audio-mode");
+  const camSegmentSeconds = document.getElementById("cam-segment-seconds");
+  const addCameraStatus = document.getElementById("add-camera-status");
+  const btnTestCamera = document.getElementById("btn-test-camera");
+  const btnSaveCamera = document.getElementById("btn-save-camera");
+  const btnCancelAddCamera = document.getElementById("btn-cancel-add-camera");
   const liveGrid = document.getElementById("live-grid");
   const btnToggleLive = document.getElementById("btn-toggle-live");
   const segmentsSection = document.getElementById("segments-section");
@@ -251,9 +269,136 @@
       cameraFilterPills.innerHTML = "";
       cameraFilterPills.classList.remove("has-active-camera");
     }
+    closeAddCameraForm();
     updatePlayingRowHighlight();
     dashboardView.classList.add("hidden");
     loginView.classList.remove("hidden");
+  }
+
+  function formatCameraHostPort(rawHost) {
+    if (rawHost.startsWith("[")) {
+      return /\]:\d+$/.test(rawHost) ? rawHost : `${rawHost}:554`;
+    }
+    return /:\d+$/.test(rawHost) ? rawHost : `${rawHost}:554`;
+  }
+
+  function buildPresetRtspUrl(preset, rawHost) {
+    const streamPath = preset === "tapo_sub" ? "stream2" : "stream1";
+    const host = (rawHost || "").trim();
+    if (!host) {
+      return `rtsp://<host>:554/${streamPath}`;
+    }
+    return `rtsp://${formatCameraHostPort(host)}/${streamPath}`;
+  }
+
+  function syncPresetFields(applyPresetDefaults = false) {
+    if (!camPreset) return;
+    const preset = camPreset.value;
+    const isCustom = preset === "custom";
+    if (camHostGroup) camHostGroup.classList.toggle("hidden", isCustom);
+    if (camRtspUrlGroup) camRtspUrlGroup.classList.toggle("hidden", !isCustom);
+    if (!isCustom) {
+      if (applyPresetDefaults && camAudioMode) {
+        camAudioMode.value = "aac";
+      }
+      if (camUrlPreview) {
+        camUrlPreview.textContent = buildPresetRtspUrl(preset, camHost ? camHost.value : "");
+      }
+    } else if (applyPresetDefaults && camRtspUrl && !camRtspUrl.value.trim() && camHost && camHost.value.trim()) {
+      camRtspUrl.value = buildPresetRtspUrl("tapo_main", camHost.value);
+    }
+  }
+
+  function setAddCameraStatus(kind, message) {
+    if (!addCameraStatus) return;
+    if (!message) {
+      addCameraStatus.textContent = "";
+      addCameraStatus.className = "banner add-camera-status hidden";
+      return;
+    }
+    const cls = kind === "ok" ? "banner ok add-camera-status" : kind === "err" ? "banner err add-camera-status" : "banner add-camera-status";
+    addCameraStatus.className = cls;
+    addCameraStatus.textContent = message;
+  }
+
+  function resetAddCameraForm() {
+    if (addCameraForm) {
+      addCameraForm.reset();
+    }
+    if (camPassword) {
+      camPassword.value = "";
+    }
+    if (camPreset) {
+      camPreset.value = "tapo_main";
+    }
+    if (camAudioMode) {
+      camAudioMode.value = "aac";
+    }
+    if (camSegmentSeconds) {
+      camSegmentSeconds.value = "300";
+    }
+    setAddCameraStatus(null, "");
+    syncPresetFields(false);
+  }
+
+  function closeAddCameraForm() {
+    resetAddCameraForm();
+    if (addCameraCard) {
+      addCameraCard.classList.add("hidden");
+    }
+    if (btnShowAddCamera) {
+      btnShowAddCamera.textContent = "+ Add Camera";
+    }
+  }
+
+  function resolveFormCameraInput(requireName) {
+    const preset = camPreset ? camPreset.value : "tapo_main";
+    const name = camName ? camName.value.trim() : "";
+    if (requireName && !name) {
+      throw new Error("Please enter a camera name.");
+    }
+
+    let rtspUrl = "";
+    if (preset === "custom") {
+      rtspUrl = camRtspUrl ? camRtspUrl.value.trim() : "";
+      if (!rtspUrl) {
+        throw new Error("Please enter an RTSP URL (e.g. rtsp://192.168.1.50:554/stream1).");
+      }
+      if (!/^rtsps?:\/\//i.test(rtspUrl)) {
+        throw new Error("RTSP URL must start with rtsp:// or rtsps://.");
+      }
+    } else {
+      const host = camHost ? camHost.value.trim() : "";
+      if (!host) {
+        throw new Error("Please enter the camera IP address or hostname.");
+      }
+      if (host.includes("://") || host.includes("/") || host.includes("@") || /\s/.test(host)) {
+        throw new Error("Enter only the camera IP or hostname (e.g. 192.168.1.50), or switch to Custom RTSP URL.");
+      }
+      rtspUrl = buildPresetRtspUrl(preset, host);
+    }
+
+    const segSec = Number.parseInt(camSegmentSeconds ? camSegmentSeconds.value : "300", 10);
+    if (!Number.isFinite(segSec) || segSec < 2 || segSec > 86400) {
+      throw new Error("Segment seconds must be between 2 and 86400.");
+    }
+
+    const audioMode = preset === "custom"
+      ? (camAudioMode ? camAudioMode.value : "aac")
+      : (camAudioMode ? camAudioMode.value : "aac");
+    const username = camUsername && camUsername.value.trim() ? camUsername.value.trim() : null;
+    const password = camPassword && camPassword.value ? camPassword.value : null;
+
+    return {
+      name,
+      rtsp_url: rtspUrl,
+      username,
+      password,
+      audio_mode: audioMode,
+      segment_seconds: segSec,
+      rtsp_transport: "tcp",
+      enabled: true,
+    };
   }
 
   function showDashboard() {
@@ -413,6 +558,42 @@
         err.textContent = cam.last_error;
         card.appendChild(err);
       }
+
+      const footer = document.createElement("div");
+      footer.className = "cam-card-footer";
+      const idSpan = document.createElement("span");
+      idSpan.className = "cam-id-label muted";
+      idSpan.textContent = cam.id;
+      idSpan.title = cam.rtsp_url ? `${cam.id} · ${cam.rtsp_url}` : cam.id;
+
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "btn-danger cam-remove-btn";
+      removeBtn.textContent = "Remove";
+      removeBtn.title = `Stop recording and remove ${cam.name}`;
+      removeBtn.addEventListener("click", async () => {
+        const confirmed = window.confirm(
+          `Remove camera "${cam.name}" (${cam.id}) and stop recording?\n\nExisting recorded clips remain intact on disk.`
+        );
+        if (!confirmed) return;
+        removeBtn.disabled = true;
+        try {
+          await apiFetch(`/api/cameras/${encodeURIComponent(cam.id)}`, {
+            method: "DELETE",
+          });
+          if (filterCamera.value === cam.id) {
+            filterCamera.value = "";
+          }
+          await refreshAll();
+        } catch (err) {
+          removeBtn.disabled = false;
+          alert(`Failed to remove camera: ${err.message}`);
+        }
+      });
+
+      footer.appendChild(idSpan);
+      footer.appendChild(removeBtn);
+      card.appendChild(footer);
       camerasGrid.appendChild(card);
     }
 
@@ -793,6 +974,117 @@
     liveEnabled = !liveEnabled;
     syncLiveStreams();
   });
+
+  if (btnShowAddCamera && addCameraCard) {
+    btnShowAddCamera.addEventListener("click", () => {
+      const willOpen = addCameraCard.classList.contains("hidden");
+      if (willOpen) {
+        resetAddCameraForm();
+        addCameraCard.classList.remove("hidden");
+        btnShowAddCamera.textContent = "Close";
+        if (camName) camName.focus();
+      } else {
+        closeAddCameraForm();
+      }
+    });
+  }
+
+  if (btnCancelAddCamera) {
+    btnCancelAddCamera.addEventListener("click", () => {
+      closeAddCameraForm();
+    });
+  }
+
+  if (camPreset) {
+    camPreset.addEventListener("change", () => {
+      setAddCameraStatus(null, "");
+      syncPresetFields(true);
+    });
+  }
+
+  if (camHost) {
+    camHost.addEventListener("input", () => {
+      syncPresetFields(false);
+    });
+  }
+
+  if (btnTestCamera) {
+    btnTestCamera.addEventListener("click", async () => {
+      let payload;
+      try {
+        payload = resolveFormCameraInput(false);
+      } catch (err) {
+        setAddCameraStatus("err", err.message);
+        return;
+      }
+      btnTestCamera.disabled = true;
+      if (btnSaveCamera) btnSaveCamera.disabled = true;
+      setAddCameraStatus("info", `Probing ${payload.rtsp_url}...`);
+      try {
+        const res = await apiFetch("/api/cameras/test", {
+          method: "POST",
+          body: JSON.stringify({
+            rtsp_url: payload.rtsp_url,
+            username: payload.username,
+            password: payload.password,
+            rtsp_transport: payload.rtsp_transport,
+          }),
+        });
+        const v = res.video || {};
+        const vDesc = v.codec
+          ? `${String(v.codec).toUpperCase()}${v.width && v.height ? ` ${v.width}×${v.height}` : ""}${v.fps ? ` @ ${Math.round(v.fps)} fps` : ""}`
+          : "video detected";
+        const a = res.audio;
+        const aDesc = a && a.codec
+          ? `Audio: ${a.codec}${a.sample_rate ? ` (${a.sample_rate} Hz)` : ""}`
+          : "Audio: none";
+        setAddCameraStatus("ok", `Stream OK — ${vDesc} · ${aDesc}`);
+      } catch (err) {
+        setAddCameraStatus("err", `Stream test failed: ${err.message}`);
+      } finally {
+        btnTestCamera.disabled = false;
+        if (btnSaveCamera) btnSaveCamera.disabled = false;
+      }
+    });
+  }
+
+  if (addCameraForm) {
+    addCameraForm.addEventListener("submit", async (evt) => {
+      evt.preventDefault();
+      let payload;
+      try {
+        payload = resolveFormCameraInput(true);
+      } catch (err) {
+        setAddCameraStatus("err", err.message);
+        return;
+      }
+      if (btnTestCamera) btnTestCamera.disabled = true;
+      if (btnSaveCamera) btnSaveCamera.disabled = true;
+      setAddCameraStatus("info", "Saving encrypted credentials and starting recorder...");
+      try {
+        const created = await apiFetch("/api/cameras", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        closeAddCameraForm();
+        verifyBanner.className = "banner ok";
+        verifyBanner.textContent =
+          `Added camera "${created.name}" (${created.id}) — credentials stored in encrypted vault and recording started.`;
+        verifyBanner.classList.remove("hidden");
+        await refreshAll();
+        setTimeout(() => {
+          if (csrfToken) {
+            loadStatus().catch(() => {});
+          }
+        }, 2500);
+      } catch (err) {
+        setAddCameraStatus("err", `Failed to add camera: ${err.message}`);
+      } finally {
+        if (btnTestCamera) btnTestCamera.disabled = false;
+        if (btnSaveCamera) btnSaveCamera.disabled = false;
+      }
+    });
+  }
 
   document.addEventListener("visibilitychange", () => {
     syncLiveStreams();
