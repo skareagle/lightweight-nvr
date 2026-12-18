@@ -2,6 +2,8 @@
   const PAGE_SIZE = 50;
   let csrfToken = null;
   let currentSegment = null;
+  let loadedSegments = [];
+  let currentPlaybackRate = 1;
   let camerasCache = [];
   let liveEnabled = false;
   let renderedLiveKey = "";
@@ -33,6 +35,8 @@
   const playerMeta = document.getElementById("player-meta");
   const videoPlayer = document.getElementById("video-player");
   const motionJumps = document.getElementById("motion-jumps");
+  const playerAutonext = document.getElementById("player-autonext");
+  const speedButtons = Array.from(document.querySelectorAll("[data-speed]"));
   const pinNoteInput = document.getElementById("pin-note-input");
   const btnTogglePin = document.getElementById("btn-toggle-pin");
   const btnDownloadClip = document.getElementById("btn-download-clip");
@@ -232,11 +236,15 @@
 
   function showLogin() {
     csrfToken = null;
+    currentSegment = null;
+    loadedSegments = [];
     stopAllLiveStreams();
     videoPlayer.removeAttribute("src");
     videoPlayer.load();
+    playerSection.classList.add("hidden");
     motionJumps.innerHTML = "";
     motionJumps.classList.add("hidden");
+    updatePlayingRowHighlight();
     dashboardView.classList.add("hidden");
     loginView.classList.remove("hidden");
   }
@@ -343,7 +351,8 @@
       data = await apiFetch(`/api/segments?${params.toString()}`);
     }
 
-    const count = data.count ?? data.segments.length;
+    loadedSegments = Array.isArray(data.segments) ? data.segments : [];
+    const count = data.count ?? loadedSegments.length;
     const total = data.total ?? count;
     const offset = data.offset ?? currentOffset;
     if (total === 0 || count === 0) {
@@ -356,8 +365,12 @@
 
     segmentsTbody.innerHTML = "";
 
-    for (const seg of data.segments) {
+    for (const seg of loadedSegments) {
       const tr = document.createElement("tr");
+      tr.dataset.segmentId = seg.segment_id;
+      if (currentSegment && seg.segment_id === currentSegment.segment_id) {
+        tr.classList.add("playing-row");
+      }
 
       const tdTime = document.createElement("td");
       tdTime.textContent = fmtLocalTime(seg.started_at);
@@ -404,6 +417,67 @@
     }
   }
 
+  function applyPlaybackRate() {
+    videoPlayer.defaultPlaybackRate = currentPlaybackRate;
+    videoPlayer.playbackRate = currentPlaybackRate;
+  }
+
+  function setPlaybackSpeed(rate) {
+    const parsed = Number(rate);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    currentPlaybackRate = parsed;
+    applyPlaybackRate();
+    for (const btn of speedButtons) {
+      btn.classList.toggle("active", Number(btn.dataset.speed) === currentPlaybackRate);
+    }
+  }
+
+  function updatePlayingRowHighlight() {
+    const activeId = currentSegment ? currentSegment.segment_id : null;
+    for (const row of segmentsTbody.querySelectorAll("tr")) {
+      row.classList.toggle("playing-row", Boolean(activeId && row.dataset.segmentId === activeId));
+    }
+  }
+
+  function findNextChronologicalSegment(seg) {
+    if (!seg || !Array.isArray(loadedSegments) || loadedSegments.length === 0) {
+      return null;
+    }
+    const idx = loadedSegments.findIndex((s) => s.segment_id === seg.segment_id);
+    if (idx > 0) {
+      for (let i = idx - 1; i >= 0; i -= 1) {
+        const candidate = loadedSegments[i];
+        if (candidate.camera_id === seg.camera_id) {
+          return candidate;
+        }
+      }
+      return null;
+    }
+    if (idx === 0) {
+      return null;
+    }
+    const baseMs = Date.parse(seg.started_at);
+    let best = null;
+    let bestMs = Infinity;
+    for (const candidate of loadedSegments) {
+      if (candidate.camera_id !== seg.camera_id || candidate.segment_id === seg.segment_id) {
+        continue;
+      }
+      const candMs = Date.parse(candidate.started_at);
+      if (!Number.isNaN(baseMs) && !Number.isNaN(candMs)) {
+        if (candMs > baseMs && candMs < bestMs) {
+          best = candidate;
+          bestMs = candMs;
+        }
+      } else if (candidate.started_at > seg.started_at) {
+        if (!best || candidate.started_at < best.started_at) {
+          best = candidate;
+        }
+      }
+    }
+    return best;
+  }
+
   function selectSegment(seg) {
     currentSegment = seg;
     const camLabel = cameraName(seg.camera_id);
@@ -421,6 +495,8 @@
     btnDownloadClip.href = `/api/segments/${encodeURIComponent(seg.segment_id)}/download`;
     videoPlayer.src = `/api/segments/${encodeURIComponent(seg.segment_id)}/stream`;
     videoPlayer.load();
+    applyPlaybackRate();
+    updatePlayingRowHighlight();
 
     motionJumps.innerHTML = "";
     if (Array.isArray(seg.motion_timestamps) && seg.motion_timestamps.length > 0) {
@@ -440,6 +516,7 @@
         chip.title = `Jump to ${ts.toFixed(1)}s`;
         chip.addEventListener("click", () => {
           videoPlayer.currentTime = ts;
+          applyPlaybackRate();
           videoPlayer.play().catch(() => {});
         });
         motionJumps.appendChild(chip);
@@ -562,6 +639,7 @@
         method: "DELETE",
       });
       currentSegment = null;
+      updatePlayingRowHighlight();
       playerSection.classList.add("hidden");
       motionJumps.innerHTML = "";
       motionJumps.classList.add("hidden");
@@ -571,6 +649,25 @@
     } catch (err) {
       alert(err.message);
     }
+  });
+
+  for (const btn of speedButtons) {
+    btn.addEventListener("click", () => {
+      setPlaybackSpeed(Number(btn.dataset.speed));
+    });
+  }
+
+  videoPlayer.addEventListener("loadedmetadata", () => {
+    applyPlaybackRate();
+  });
+
+  videoPlayer.addEventListener("ended", () => {
+    if (!playerAutonext || !playerAutonext.checked || !currentSegment) return;
+    const nextSeg = findNextChronologicalSegment(currentSegment);
+    if (!nextSeg) return;
+    selectSegment(nextSeg);
+    applyPlaybackRate();
+    videoPlayer.play().catch(() => {});
   });
 
   btnToggleLive.addEventListener("click", () => {

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Local NVR</title>
-  <link rel="stylesheet" href="/static/style.css?v=8" />
+  <link rel="stylesheet" href="/static/style.css?v=9" />
 </head>
 <body>
   <div id="login-view" class="centered-card hidden">
@@ -60,6 +60,15 @@
             <p id="player-meta" class="muted"></p>
           </div>
           <div class="player-actions">
+            <div id="speed-controls" class="speed-controls" role="group" aria-label="Playback speed">
+              <button type="button" class="speed-btn active" data-speed="1">1x</button>
+              <button type="button" class="speed-btn" data-speed="2">2x</button>
+              <button type="button" class="speed-btn" data-speed="4">4x</button>
+            </div>
+            <label class="checkbox-label" for="player-autonext">
+              <input id="player-autonext" type="checkbox" checked />
+              Auto-next
+            </label>
             <input id="pin-note-input" type="text" placeholder="Pin note (optional)" />
             <button id="btn-toggle-pin" class="btn-secondary">Pin</button>
             <a id="btn-download-clip" class="btn-secondary" download>Download MP4</a>
@@ -123,6 +132,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

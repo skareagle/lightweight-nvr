@@ -11,6 +11,7 @@ A barebones, security-focused local Network Video Recorder (NVR) for continuousl
 - **Keyframe Motion Tagging & Filtering**: Lightweight in-process keyframe motion detector (`80×45` area-averaged grayscale background model) tags 24/7 clips with motion badges and peak scores for one-click `Motion only` filtering (`--motion` in CLI).
 - **On-Demand Live View**: Authenticated multi-camera live dashboard stream (`/api/cameras/{id}/live.mjpeg`) tapping packets from the existing RTSP recorder connection—no duplicate camera RTSP sessions and zero decoder CPU when no viewer tab is active.
 - **Authenticated Local Web UI + CLI**: Local HTTPS dashboard (`127.0.0.1:8443` by default) with HTTP `206` Range playback directly from encrypted segments, plus a full Typer CLI.
+- **Fast Scrubbing & Continuous Playback UX**: Browse clips in local timezone (with UTC hover tooltips), filter by `From`/`To` date-time ranges with paginated segment tables, jump directly to intra-clip motion events via `M:SS` timestamp chips, scrub at `1x`/`2x`/`4x` speed, and continuously auto-advance across chronological camera clips.
 
 ## Requirements
 

@@ -78,12 +78,29 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
     app, cfg, db, master_key, plaintext = _setup_test_app(tmp_path)
     try:
         with TestClient(app, base_url="https://testserver") as client:
-            # 1. Security headers present on / and /api/health
+            # 1. Security headers and playback/filter UI controls present on / and /api/health
             root_resp = client.get("/")
             assert root_resp.status_code == 200
             assert "default-src 'self'" in root_resp.headers["content-security-policy"]
             assert root_resp.headers["x-content-type-options"] == "nosniff"
             assert root_resp.headers["x-frame-options"] == "DENY"
+            root_html = root_resp.text
+            for expected_marker in (
+                'id="filter-since"',
+                'id="filter-until"',
+                'id="btn-clear-dates"',
+                'id="segments-pagination"',
+                'id="btn-prev-page"',
+                'id="btn-next-page"',
+                'id="motion-jumps"',
+                'id="player-autonext"',
+                'data-speed="1"',
+                'data-speed="2"',
+                'data-speed="4"',
+                "/static/style.css?v=9",
+                "/static/app.js?v=9",
+            ):
+                assert expected_marker in root_html
 
             health = client.get("/api/health")
             assert health.status_code == 200
@@ -226,5 +243,42 @@ def test_auth_csrf_rate_limit_headers_and_range_streaming(tmp_path: Path) -> Non
                 assert client2.get("/api/status").status_code == 401
         finally:
             db2.close()
+    finally:
+        db.close()
+
+
+def test_dashboard_playback_speed_and_autonext_static_assets(tmp_path: Path) -> None:
+    app, _cfg, db, _master_key, _plaintext = _setup_test_app(tmp_path)
+    try:
+        with TestClient(app, base_url="https://testserver") as client:
+            html_resp = client.get("/")
+            assert html_resp.status_code == 200
+            html = html_resp.text
+            assert 'id="filter-since"' in html
+            assert 'id="filter-until"' in html
+            assert 'id="segments-pagination"' in html
+            assert 'id="motion-jumps"' in html
+            assert 'id="player-autonext" type="checkbox" checked' in html
+            assert 'class="speed-btn active" data-speed="1"' in html
+            assert 'data-speed="2"' in html
+            assert 'data-speed="4"' in html
+
+            css_resp = client.get("/static/style.css")
+            assert css_resp.status_code == 200
+            assert ".speed-controls" in css_resp.text
+            assert ".speed-btn.active" in css_resp.text
+            assert ".playing-row" in css_resp.text
+
+            js_resp = client.get("/static/app.js")
+            assert js_resp.status_code == 200
+            for js_marker in (
+                "currentPlaybackRate",
+                "loadedSegments",
+                "player-autonext",
+                "loadedmetadata",
+                "playing-row",
+                "findNextChronologicalSegment",
+            ):
+                assert js_marker in js_resp.text
     finally:
         db.close()
