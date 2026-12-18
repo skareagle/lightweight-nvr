@@ -2,7 +2,7 @@
   let csrfToken = null;
   let currentSegment = null;
   let camerasCache = [];
-  let liveEnabled = true;
+  let liveEnabled = false;
   let renderedLiveKey = "";
 
   const loginView = document.getElementById("login-view");
@@ -74,7 +74,7 @@
       img.classList.add("hidden");
     }
     for (const ph of liveGrid.querySelectorAll(".live-placeholder")) {
-      ph.textContent = liveEnabled ? "Connecting live feed..." : "Live view paused";
+      ph.textContent = liveEnabled ? "Connecting live feed..." : "Live view paused — click Start Live";
       ph.classList.remove("hidden");
     }
     for (const b of liveGrid.querySelectorAll(".live-badge")) {
@@ -84,7 +84,7 @@
   }
 
   function syncLiveStreams() {
-    btnToggleLive.textContent = liveEnabled ? "Pause Live" : "Resume Live";
+    btnToggleLive.textContent = liveEnabled ? "Pause Live" : "Start Live";
     const shouldStream = Boolean(csrfToken) && liveEnabled && !document.hidden;
     if (!shouldStream) {
       stopAllLiveStreams();
@@ -138,8 +138,8 @@
         const actions = document.createElement("div");
         actions.className = "live-tile-actions";
         const badge = document.createElement("span");
-        badge.className = "badge live-badge badge-ok";
-        badge.textContent = "LIVE";
+        badge.className = "badge live-badge badge-warn";
+        badge.textContent = "PAUSED";
 
         const expandBtn = document.createElement("button");
         expandBtn.textContent = "Expand";
@@ -170,7 +170,7 @@
         wrap.className = "live-frame-wrap";
         const ph = document.createElement("div");
         ph.className = "live-placeholder";
-        ph.textContent = "Connecting live feed...";
+        ph.textContent = "Live view paused — click Start Live";
 
         const img = document.createElement("img");
         img.className = "live-img hidden";
