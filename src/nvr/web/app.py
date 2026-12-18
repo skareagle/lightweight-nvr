@@ -282,6 +282,7 @@ def create_app(
                     "total_bytes": cam_storage.get("total_bytes", 0),
                     "total_duration_sec": cam_storage.get("total_duration_sec", 0.0),
                     "pinned_count": cam_storage.get("pinned_count", 0),
+                    "motion_count": cam_storage.get("motion_count", 0),
                 }
             )
 
@@ -302,6 +303,7 @@ def create_app(
     def list_segments(
         camera_id: str | None = Query(default=None),
         pinned: bool | None = Query(default=None),
+        motion: bool | None = Query(default=None),
         include_pruned: bool = Query(default=False),
         limit: int = Query(default=100, ge=1, le=500),
         offset: int = Query(default=0, ge=0),
@@ -312,6 +314,7 @@ def create_app(
             camera_id=camera_id,
             statuses=statuses,
             pinned=pinned,
+            has_motion=motion,
             limit=limit,
             offset=offset,
             order="desc",

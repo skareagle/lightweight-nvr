@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Local NVR</title>
-  <link rel="stylesheet" href="/static/style.css?v=3" />
+  <link rel="stylesheet" href="/static/style.css?v=5" />
 </head>
 <body>
   <div id="login-view" class="centered-card hidden">
@@ -77,6 +77,10 @@
               <option value="">All cameras</option>
             </select>
             <label class="checkbox-label">
+              <input id="filter-motion" type="checkbox" />
+              Motion only
+            </label>
+            <label class="checkbox-label">
               <input id="filter-pinned" type="checkbox" />
               Pinned only
             </label>
@@ -90,7 +94,7 @@
                 <th>Camera</th>
                 <th>Duration</th>
                 <th>Size</th>
-                <th>Status</th>
+                <th>Motion</th>
                 <th>Pinned</th>
                 <th>Actions</th>
               </tr>
@@ -102,6 +106,6 @@
     </main>
   </div>
 
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

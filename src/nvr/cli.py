@@ -405,6 +405,7 @@ def list_cmd(
     ctx: typer.Context,
     camera: Optional[str] = typer.Option(None, "--camera", help="Filter by camera ID."),
     pinned: bool = typer.Option(False, "--pinned", help="Show only pinned segments."),
+    motion: bool = typer.Option(False, "--motion", help="Show only segments with detected motion."),
     include_pruned: bool = typer.Option(False, "--include-pruned", help="Include pruned tombstones."),
     limit: int = typer.Option(50, "--limit", min=1, max=1000, help="Max rows to show."),
 ) -> None:
@@ -414,6 +415,7 @@ def list_cmd(
         rows = db.list_segments(
             camera_id=camera,
             pinned=True if pinned else None,
+            has_motion=True if motion else None,
             statuses=None if include_pruned else ("active", "incomplete"),
             limit=limit,
             order="desc",
@@ -424,15 +426,18 @@ def list_cmd(
         table.add_column("Started (UTC)")
         table.add_column("Dur (s)")
         table.add_column("Size")
+        table.add_column("Motion")
         table.add_column("Status")
         table.add_column("Pinned")
         for seg in rows:
+            motion_str = f"yes ({seg.motion_events})" if seg.has_motion else "no"
             table.add_row(
                 seg.segment_id,
                 seg.camera_id,
                 seg.started_at[:19],
                 f"{seg.duration_sec:.1f}",
                 _fmt_bytes(seg.ciphertext_size),
+                motion_str,
                 seg.status,
                 f"yes ({seg.pin_note})" if seg.pinned and seg.pin_note else ("yes" if seg.pinned else "no"),
             )

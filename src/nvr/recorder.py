@@ -28,6 +28,7 @@ from nvr.crypto import (
 from nvr.db import Database, utc_now_iso
 from nvr.live import LiveJpegTranscoder, LiveStreamHub
 from nvr.logging_utils import get_scrub_filter, register_secret
+from nvr.motion import KeyframeMotionDetector
 
 logger = logging.getLogger("nvr.recorder")
 
@@ -105,6 +106,8 @@ class _ActiveSegment:
     audio_base_dts: int | None = None
     last_audio_dts: int | None = None
     audio_samples_written: int = 0
+    motion_events: int = 0
+    max_motion_score: float = 0.0
 
 
 class CameraRecorder:
@@ -325,13 +328,17 @@ class CameraRecorder:
             encrypted=self.config.storage.encrypt,
             video_codec=seg.video_codec,
             audio_codec=seg.audio_codec,
+            has_motion=seg.motion_events > 0,
+            motion_events=seg.motion_events,
+            motion_score=round(seg.max_motion_score, 4),
             status="active",
         )
         logger.info(
-            "Sealed segment %s (%.1fs, %d bytes)",
+            "Sealed segment %s (%.1fs, %d bytes, motion_events=%d)",
             seg.segment_id,
             duration_sec,
             result.ciphertext_size,
+            seg.motion_events,
         )
 
     def _stream_once(self) -> None:
@@ -347,6 +354,7 @@ class CameraRecorder:
         )
         active: _ActiveSegment | None = None
         live_transcoder: LiveJpegTranscoder | None = None
+        motion_detector: KeyframeMotionDetector | None = None
         last_state_update = 0.0
         try:
             if not in_container.streams.video:
@@ -398,6 +406,27 @@ class CameraRecorder:
                             if not pkt.is_keyframe:
                                 continue
                             active = self._open_segment(in_video, in_audio)
+
+                    if self.camera.motion_detection and pkt.is_keyframe:
+                        try:
+                            if motion_detector is None:
+                                motion_detector = KeyframeMotionDetector(
+                                    in_video,
+                                    min_area_ratio=self.camera.motion_min_area,
+                                    pixel_delta=self.camera.motion_pixel_delta,
+                                )
+                            triggered, score = motion_detector.inspect_keyframe(bytes(pkt))
+                            if score > active.max_motion_score:
+                                active.max_motion_score = score
+                            if triggered:
+                                active.motion_events += 1
+                        except Exception as exc:
+                            logger.debug(
+                                "Motion detector skipped keyframe on %s: %s",
+                                self.camera.id,
+                                exc,
+                            )
+                            motion_detector = None
 
                     if active.video_base_dts is None:
                         active.video_base_dts = pkt.dts

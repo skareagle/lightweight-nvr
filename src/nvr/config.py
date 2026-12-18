@@ -72,6 +72,9 @@ class CameraConfig(BaseModel):
     io_timeout_sec: float = Field(default=10.0, gt=0.0, le=300.0)
     segment_seconds: int = Field(default=300, ge=2, le=86400)
     audio_mode: Literal["copy", "aac", "none"] = "copy"
+    motion_detection: bool = True
+    motion_min_area: float = Field(default=0.01, gt=0.0, le=1.0)
+    motion_pixel_delta: int = Field(default=22, ge=1, le=255)
     max_age_days: float | None = Field(default=None, gt=0.0)
     max_storage_gb: float | None = Field(default=None, gt=0.0)
 

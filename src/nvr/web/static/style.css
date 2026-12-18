@@ -147,6 +147,12 @@ select,
   color: var(--danger);
 }
 
+.badge-motion {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
 button,
 a.btn-secondary {
   display: inline-block;

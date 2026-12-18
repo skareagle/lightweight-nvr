@@ -16,6 +16,7 @@
   const liveGrid = document.getElementById("live-grid");
   const btnToggleLive = document.getElementById("btn-toggle-live");
   const filterCamera = document.getElementById("filter-camera");
+  const filterMotion = document.getElementById("filter-motion");
   const filterPinned = document.getElementById("filter-pinned");
   const segmentsTbody = document.getElementById("segments-tbody");
 
@@ -229,7 +230,7 @@
     camerasCache = data.cameras || [];
     storageSummary.textContent =
       `Recorded: ${fmtBytes(data.storage.total_bytes)} (${data.storage.active_count} segments, ` +
-      `${data.storage.pinned_count} pinned) · Disk free: ${fmtBytes(data.disk.free_bytes)}`;
+      `${data.storage.motion_count || 0} motion, ${data.storage.pinned_count} pinned) · Disk free: ${fmtBytes(data.disk.free_bytes)}`;
 
     diskAlert.classList.toggle("hidden", !data.disk_paused);
 
@@ -259,7 +260,7 @@
 
       const details = document.createElement("div");
       details.className = "muted";
-      details.textContent = `${cam.segment_count} clips · ${fmtBytes(cam.total_bytes)}`;
+      details.textContent = `${cam.segment_count} clips (${cam.motion_count || 0} motion) · ${fmtBytes(cam.total_bytes)}`;
       card.appendChild(details);
 
       if (cam.last_frame_at) {
@@ -284,6 +285,7 @@
   async function loadSegments() {
     const params = new URLSearchParams({ limit: "100" });
     if (filterCamera.value) params.set("camera_id", filterCamera.value);
+    if (filterMotion.checked) params.set("motion", "true");
     if (filterPinned.checked) params.set("pinned", "true");
 
     const data = await apiFetch(`/api/segments?${params.toString()}`);
@@ -308,12 +310,18 @@
       tdSize.textContent = fmtBytes(seg.ciphertext_size);
       tr.appendChild(tdSize);
 
-      const tdStatus = document.createElement("td");
-      const stBadge = document.createElement("span");
-      stBadge.className = `badge ${seg.status === "active" ? "badge-ok" : "badge-warn"}`;
-      stBadge.textContent = seg.status;
-      tdStatus.appendChild(stBadge);
-      tr.appendChild(tdStatus);
+      const tdMotion = document.createElement("td");
+      if (seg.has_motion) {
+        const mBadge = document.createElement("span");
+        mBadge.className = "badge badge-motion";
+        mBadge.textContent = seg.motion_events > 1 ? `Motion (${seg.motion_events})` : "Motion";
+        const pct = ((seg.motion_score || 0) * 100).toFixed(1);
+        mBadge.title = `${seg.motion_events} motion keyframe(s), peak area ${pct}%`;
+        tdMotion.appendChild(mBadge);
+      } else {
+        tdMotion.textContent = "—";
+      }
+      tr.appendChild(tdMotion);
 
       const tdPin = document.createElement("td");
       tdPin.textContent = seg.pinned ? `Pinned${seg.pin_note ? `: ${seg.pin_note}` : ""}` : "—";
@@ -333,10 +341,13 @@
   function selectSegment(seg) {
     currentSegment = seg;
     const camLabel = cameraName(seg.camera_id);
+    const motionTag = seg.has_motion
+      ? ` · Motion (${seg.motion_events} events, peak ${((seg.motion_score || 0) * 100).toFixed(1)}%)`
+      : "";
     playerSection.classList.remove("hidden");
     playerTitle.textContent = `${camLabel} — ${seg.started_at.slice(0, 19).replace("T", " ")} UTC`;
     playerMeta.textContent =
-      `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)} · ${seg.segment_id}`;
+      `${fmtDuration(seg.duration_sec)} · ${fmtBytes(seg.plaintext_size || seg.ciphertext_size)}${motionTag} · ${seg.segment_id}`;
     pinNoteInput.value = seg.pin_note || "";
     btnTogglePin.textContent = seg.pinned ? "Unpin" : "Pin";
     btnDeleteClip.disabled = seg.pinned;
@@ -469,6 +480,7 @@
   });
 
   filterCamera.addEventListener("change", () => loadSegments().catch(console.error));
+  filterMotion.addEventListener("change", () => loadSegments().catch(console.error));
   filterPinned.addEventListener("change", () => loadSegments().catch(console.error));
 
   // Bootstrap session check

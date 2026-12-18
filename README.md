@@ -8,6 +8,7 @@ A barebones, security-focused local Network Video Recorder (NVR) for continuousl
 - **Streaming AEAD Encryption at Rest (`NVRENC01`)**: Plaintext video never touches disk during recording; each segment is encrypted in-memory chunk by chunk before writing.
 - **Tamper-Evident Hash Chains**: Every segment appends to a per-camera HMAC-SHA256 chain in SQLite (`WAL`, `synchronous=FULL`), retaining pruned tombstones so chain continuity remains verifiable from `GENESIS`.
 - **Rolling Retention & Clip Pinning**: Automatic pruning by per-camera age, per-camera storage cap, global storage cap, and filesystem free-space floor—while pinned clips are never deleted.
+- **Keyframe Motion Tagging & Filtering**: Lightweight in-process keyframe motion detector (`80×45` area-averaged grayscale background model) tags 24/7 clips with motion badges and peak scores for one-click `Motion only` filtering (`--motion` in CLI).
 - **On-Demand Live View**: Authenticated multi-camera live dashboard stream (`/api/cameras/{id}/live.mjpeg`) tapping packets from the existing RTSP recorder connection—no duplicate camera RTSP sessions and zero decoder CPU when no viewer tab is active.
 - **Authenticated Local Web UI + CLI**: Local HTTPS dashboard (`127.0.0.1:8443` by default) with HTTP `206` Range playback directly from encrypted segments, plus a full Typer CLI.
 
@@ -163,7 +164,7 @@ Global option: `--config, -c PATH`
 - `nvr secret delete <ref>`
 - `nvr user passwd [--username admin] [--password-env VAR]`
 - `nvr status`
-- `nvr list [--camera ID] [--pinned] [--include-pruned] [--limit N]`
+- `nvr list [--camera ID] [--pinned] [--motion] [--include-pruned] [--limit N]`
 - `nvr pin <segment_id> [--note TEXT]`
 - `nvr unpin <segment_id>`
 - `nvr export <segment_id> -o <out.mp4> [--faststart] [--salvage]`

@@ -42,6 +42,9 @@ class SegmentRecord:
     audio_codec: str | None
     pinned: bool
     pin_note: str | None
+    has_motion: bool
+    motion_events: int
+    motion_score: float
     status: str
     pruned_at: str | None
     prev_chain_hash: str
@@ -70,6 +73,9 @@ def _row_to_segment(row: sqlite3.Row) -> SegmentRecord:
         audio_codec=row["audio_codec"],
         pinned=bool(row["pinned"]),
         pin_note=row["pin_note"],
+        has_motion=bool(row["has_motion"]),
+        motion_events=int(row["motion_events"]),
+        motion_score=float(row["motion_score"]),
         status=str(row["status"]),
         pruned_at=row["pruned_at"],
         prev_chain_hash=str(row["prev_chain_hash"]),
@@ -125,6 +131,9 @@ class Database:
                     audio_codec TEXT,
                     pinned INTEGER NOT NULL DEFAULT 0,
                     pin_note TEXT,
+                    has_motion INTEGER NOT NULL DEFAULT 0,
+                    motion_events INTEGER NOT NULL DEFAULT 0,
+                    motion_score REAL NOT NULL DEFAULT 0.0,
                     status TEXT NOT NULL DEFAULT 'active',
                     pruned_at TEXT,
                     prev_chain_hash TEXT NOT NULL,
@@ -160,6 +169,22 @@ class Database:
                     expires_at TEXT NOT NULL
                 );
                 """
+            )
+            existing_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(segments)").fetchall()
+            }
+            migrations = [
+                ("has_motion", "ALTER TABLE segments ADD COLUMN has_motion INTEGER NOT NULL DEFAULT 0"),
+                ("motion_events", "ALTER TABLE segments ADD COLUMN motion_events INTEGER NOT NULL DEFAULT 0"),
+                ("motion_score", "ALTER TABLE segments ADD COLUMN motion_score REAL NOT NULL DEFAULT 0.0"),
+            ]
+            for col_name, ddl in migrations:
+                if col_name not in existing_cols:
+                    self._conn.execute(ddl)
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_segments_status_motion "
+                "ON segments(status, has_motion, started_at)"
             )
 
     def close(self) -> None:
@@ -211,6 +236,9 @@ class Database:
         encrypted: bool,
         video_codec: str | None = None,
         audio_codec: str | None = None,
+        has_motion: bool = False,
+        motion_events: int = 0,
+        motion_score: float = 0.0,
         status: str = "active",
     ) -> SegmentRecord:
         """Atomically append a segment to its camera's HMAC-SHA256 hash chain."""
@@ -246,9 +274,10 @@ class Database:
                         segment_id, camera_id, seq, rel_path, started_at, ended_at,
                         duration_sec, ciphertext_size, plaintext_size,
                         ciphertext_sha256, plaintext_sha256, encrypted,
-                        video_codec, audio_codec, pinned, pin_note, status,
+                        video_codec, audio_codec, pinned, pin_note,
+                        has_motion, motion_events, motion_score, status,
                         pruned_at, prev_chain_hash, chain_hash
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, NULL, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, NULL, ?, ?)
                     """,
                     (
                         segment_id,
@@ -265,6 +294,9 @@ class Database:
                         1 if encrypted else 0,
                         video_codec,
                         audio_codec,
+                        1 if has_motion else 0,
+                        int(motion_events),
+                        float(motion_score),
                         status,
                         prev_chain_hash,
                         chain_hash,
@@ -296,6 +328,7 @@ class Database:
         status: str | None = None,
         statuses: tuple[str, ...] | None = None,
         pinned: bool | None = None,
+        has_motion: bool | None = None,
         older_than: str | None = None,
         limit: int = 100,
         offset: int = 0,
@@ -316,6 +349,9 @@ class Database:
         if pinned is not None:
             clauses.append("pinned = ?")
             params.append(1 if pinned else 0)
+        if has_motion is not None:
+            clauses.append("has_motion = ?")
+            params.append(1 if has_motion else 0)
         if older_than is not None:
             clauses.append("ended_at < ?")
             params.append(older_than)
@@ -379,6 +415,32 @@ class Database:
                 self._conn.execute("ROLLBACK")
                 raise
 
+    def update_segment_motion(
+        self,
+        segment_id: str,
+        *,
+        has_motion: bool,
+        motion_events: int,
+        motion_score: float,
+    ) -> bool:
+        """Update motion summary columns without modifying hash-chain fields."""
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                cur = self._conn.execute(
+                    """
+                    UPDATE segments
+                    SET has_motion = ?, motion_events = ?, motion_score = ?
+                    WHERE segment_id = ?
+                    """,
+                    (1 if has_motion else 0, int(motion_events), float(motion_score), segment_id),
+                )
+                self._conn.execute("COMMIT")
+                return cur.rowcount > 0
+            except Exception:
+                self._conn.execute("ROLLBACK")
+                raise
+
     def get_camera_chain(self, camera_id: str) -> list[SegmentRecord]:
         """Return all segments for camera_id (including pruned tombstones) ordered by seq."""
         with self._lock:
@@ -411,6 +473,7 @@ class Database:
                     COUNT(*) FILTER (WHERE status = 'pruned') AS pruned_count,
                     COUNT(*) FILTER (WHERE status = 'incomplete') AS incomplete_count,
                     COUNT(*) FILTER (WHERE status IN ('active', 'incomplete') AND pinned = 1) AS pinned_count,
+                    COUNT(*) FILTER (WHERE status IN ('active', 'incomplete') AND has_motion = 1) AS motion_count,
                     COALESCE(SUM(ciphertext_size) FILTER (WHERE status IN ('active', 'incomplete')), 0) AS total_bytes,
                     COALESCE(SUM(ciphertext_size) FILTER (WHERE status IN ('active', 'incomplete') AND pinned = 1), 0) AS pinned_bytes
                 FROM segments
@@ -423,7 +486,8 @@ class Database:
                     COUNT(*) AS segment_count,
                     COALESCE(SUM(ciphertext_size), 0) AS total_bytes,
                     COALESCE(SUM(duration_sec), 0.0) AS total_duration_sec,
-                    COUNT(*) FILTER (WHERE pinned = 1) AS pinned_count
+                    COUNT(*) FILTER (WHERE pinned = 1) AS pinned_count,
+                    COUNT(*) FILTER (WHERE has_motion = 1) AS motion_count
                 FROM segments
                 WHERE status IN ('active', 'incomplete')
                 GROUP BY camera_id
@@ -435,6 +499,7 @@ class Database:
                 "pruned_count": int(totals["pruned_count"]),
                 "incomplete_count": int(totals["incomplete_count"]),
                 "pinned_count": int(totals["pinned_count"]),
+                "motion_count": int(totals["motion_count"]),
                 "total_bytes": int(totals["total_bytes"]),
                 "pinned_bytes": int(totals["pinned_bytes"]),
                 "by_camera": {
@@ -443,6 +508,7 @@ class Database:
                         "total_bytes": int(r["total_bytes"]),
                         "total_duration_sec": float(r["total_duration_sec"]),
                         "pinned_count": int(r["pinned_count"]),
+                        "motion_count": int(r["motion_count"]),
                     }
                     for r in per_cam_rows
                 },
