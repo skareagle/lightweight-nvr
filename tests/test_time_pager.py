@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 
@@ -142,8 +143,10 @@ def test_api_segments_pagination_date_filters_and_ui_markup(tmp_path: Path) -> N
             assert 'id="btn-clear-dates"' in html
             assert 'id="btn-prev-page"' in html
             assert 'id="btn-next-page"' in html
-            assert "/static/style.css?v=7" in html
-            assert "/static/app.js?v=7" in html
+            css_v = re.search(r"/static/style\.css\?v=(\d+)", html)
+            js_v = re.search(r"/static/app\.js\?v=(\d+)", html)
+            assert css_v is not None and int(css_v.group(1)) >= 7
+            assert js_v is not None and int(js_v.group(1)) >= 7
 
             js = client.get("/static/app.js").text
             assert "function fmtLocalTime(" in js

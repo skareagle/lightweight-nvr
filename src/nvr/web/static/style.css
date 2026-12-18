@@ -365,3 +365,34 @@ td {
   gap: 8px;
 }
 
+.motion-jumps {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.motion-jumps-label {
+  color: var(--muted);
+  font-size: 0.86rem;
+  margin-right: 2px;
+}
+
+.motion-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(59, 130, 246, 0.18);
+  color: #93c5fd;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+}
+
+.motion-chip:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.32);
+  border-color: var(--accent);
+  color: #fff;
+}
+

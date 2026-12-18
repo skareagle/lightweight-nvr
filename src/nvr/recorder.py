@@ -10,7 +10,7 @@ import re
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlsplit, urlunsplit
@@ -108,6 +108,7 @@ class _ActiveSegment:
     audio_samples_written: int = 0
     motion_events: int = 0
     max_motion_score: float = 0.0
+    motion_timestamps: list[float] = field(default_factory=list)
 
 
 class CameraRecorder:
@@ -331,6 +332,7 @@ class CameraRecorder:
             has_motion=seg.motion_events > 0,
             motion_events=seg.motion_events,
             motion_score=round(seg.max_motion_score, 4),
+            motion_timestamps=seg.motion_timestamps,
             status="active",
         )
         logger.info(
@@ -420,6 +422,12 @@ class CameraRecorder:
                                 active.max_motion_score = score
                             if triggered:
                                 active.motion_events += 1
+                                rel_sec = round(max(0.0, now_mono - active.started_mono), 1)
+                                if len(active.motion_timestamps) < 50 and (
+                                    not active.motion_timestamps
+                                    or rel_sec - active.motion_timestamps[-1] >= 2.0
+                                ):
+                                    active.motion_timestamps.append(rel_sec)
                         except Exception as exc:
                             logger.debug(
                                 "Motion detector skipped keyframe on %s: %s",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import sqlite3
@@ -45,6 +46,7 @@ class SegmentRecord:
     has_motion: bool
     motion_events: int
     motion_score: float
+    motion_timestamps: list[float]
     status: str
     pruned_at: str | None
     prev_chain_hash: str
@@ -52,6 +54,28 @@ class SegmentRecord:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _parse_motion_timestamps(raw: Any) -> list[float]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw) if isinstance(raw, (str, bytes, bytearray)) else raw
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [
+        float(item)
+        for item in parsed
+        if isinstance(item, (int, float)) and not isinstance(item, bool)
+    ]
+
+
+def _serialize_motion_timestamps(timestamps: list[float] | None) -> str:
+    if not timestamps:
+        return "[]"
+    return json.dumps([float(ts) for ts in timestamps], separators=(",", ":"))
 
 
 def _row_to_segment(row: sqlite3.Row) -> SegmentRecord:
@@ -76,6 +100,7 @@ def _row_to_segment(row: sqlite3.Row) -> SegmentRecord:
         has_motion=bool(row["has_motion"]),
         motion_events=int(row["motion_events"]),
         motion_score=float(row["motion_score"]),
+        motion_timestamps=_parse_motion_timestamps(row["motion_timestamps"]),
         status=str(row["status"]),
         pruned_at=row["pruned_at"],
         prev_chain_hash=str(row["prev_chain_hash"]),
@@ -134,6 +159,7 @@ class Database:
                     has_motion INTEGER NOT NULL DEFAULT 0,
                     motion_events INTEGER NOT NULL DEFAULT 0,
                     motion_score REAL NOT NULL DEFAULT 0.0,
+                    motion_timestamps TEXT NOT NULL DEFAULT '[]',
                     status TEXT NOT NULL DEFAULT 'active',
                     pruned_at TEXT,
                     prev_chain_hash TEXT NOT NULL,
@@ -178,6 +204,7 @@ class Database:
                 ("has_motion", "ALTER TABLE segments ADD COLUMN has_motion INTEGER NOT NULL DEFAULT 0"),
                 ("motion_events", "ALTER TABLE segments ADD COLUMN motion_events INTEGER NOT NULL DEFAULT 0"),
                 ("motion_score", "ALTER TABLE segments ADD COLUMN motion_score REAL NOT NULL DEFAULT 0.0"),
+                ("motion_timestamps", "ALTER TABLE segments ADD COLUMN motion_timestamps TEXT NOT NULL DEFAULT '[]'"),
             ]
             for col_name, ddl in migrations:
                 if col_name not in existing_cols:
@@ -239,6 +266,7 @@ class Database:
         has_motion: bool = False,
         motion_events: int = 0,
         motion_score: float = 0.0,
+        motion_timestamps: list[float] | None = None,
         status: str = "active",
     ) -> SegmentRecord:
         """Atomically append a segment to its camera's HMAC-SHA256 hash chain."""
@@ -268,6 +296,8 @@ class Database:
                     prev_chain_hash=prev_chain_hash,
                 )
 
+                motion_ts_json = _serialize_motion_timestamps(motion_timestamps)
+
                 self._conn.execute(
                     """
                     INSERT INTO segments (
@@ -275,9 +305,9 @@ class Database:
                         duration_sec, ciphertext_size, plaintext_size,
                         ciphertext_sha256, plaintext_sha256, encrypted,
                         video_codec, audio_codec, pinned, pin_note,
-                        has_motion, motion_events, motion_score, status,
+                        has_motion, motion_events, motion_score, motion_timestamps, status,
                         pruned_at, prev_chain_hash, chain_hash
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, NULL, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?, ?, NULL, ?, ?)
                     """,
                     (
                         segment_id,
@@ -297,6 +327,7 @@ class Database:
                         1 if has_motion else 0,
                         int(motion_events),
                         float(motion_score),
+                        motion_ts_json,
                         status,
                         prev_chain_hash,
                         chain_hash,
@@ -485,18 +516,26 @@ class Database:
         has_motion: bool,
         motion_events: int,
         motion_score: float,
+        motion_timestamps: list[float] | None = None,
     ) -> bool:
         """Update motion summary columns without modifying hash-chain fields."""
+        motion_ts_json = _serialize_motion_timestamps(motion_timestamps)
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 cur = self._conn.execute(
                     """
                     UPDATE segments
-                    SET has_motion = ?, motion_events = ?, motion_score = ?
+                    SET has_motion = ?, motion_events = ?, motion_score = ?, motion_timestamps = ?
                     WHERE segment_id = ?
                     """,
-                    (1 if has_motion else 0, int(motion_events), float(motion_score), segment_id),
+                    (
+                        1 if has_motion else 0,
+                        int(motion_events),
+                        float(motion_score),
+                        motion_ts_json,
+                        segment_id,
+                    ),
                 )
                 self._conn.execute("COMMIT")
                 return cur.rowcount > 0

@@ -32,6 +32,7 @@
   const playerTitle = document.getElementById("player-title");
   const playerMeta = document.getElementById("player-meta");
   const videoPlayer = document.getElementById("video-player");
+  const motionJumps = document.getElementById("motion-jumps");
   const pinNoteInput = document.getElementById("pin-note-input");
   const btnTogglePin = document.getElementById("btn-toggle-pin");
   const btnDownloadClip = document.getElementById("btn-download-clip");
@@ -49,6 +50,13 @@
     const m = Math.floor(s / 60);
     const rem = s % 60;
     return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+  }
+
+  function fmtMotionOffset(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(total / 60);
+    const rem = total % 60;
+    return `${m}:${String(rem).padStart(2, "0")}`;
   }
 
   function fmtLocalTime(isoStr) {
@@ -227,6 +235,8 @@
     stopAllLiveStreams();
     videoPlayer.removeAttribute("src");
     videoPlayer.load();
+    motionJumps.innerHTML = "";
+    motionJumps.classList.add("hidden");
     dashboardView.classList.add("hidden");
     loginView.classList.remove("hidden");
   }
@@ -411,6 +421,40 @@
     btnDownloadClip.href = `/api/segments/${encodeURIComponent(seg.segment_id)}/download`;
     videoPlayer.src = `/api/segments/${encodeURIComponent(seg.segment_id)}/stream`;
     videoPlayer.load();
+
+    motionJumps.innerHTML = "";
+    if (Array.isArray(seg.motion_timestamps) && seg.motion_timestamps.length > 0) {
+      const label = document.createElement("span");
+      label.className = "motion-jumps-label";
+      label.textContent = "Jump to motion:";
+      motionJumps.appendChild(label);
+
+      let added = 0;
+      for (const rawTs of seg.motion_timestamps) {
+        const ts = Number(rawTs);
+        if (!Number.isFinite(ts) || ts < 0) continue;
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "motion-chip";
+        chip.textContent = fmtMotionOffset(ts);
+        chip.title = `Jump to ${ts.toFixed(1)}s`;
+        chip.addEventListener("click", () => {
+          videoPlayer.currentTime = ts;
+          videoPlayer.play().catch(() => {});
+        });
+        motionJumps.appendChild(chip);
+        added += 1;
+      }
+
+      if (added > 0) {
+        motionJumps.classList.remove("hidden");
+      } else {
+        motionJumps.innerHTML = "";
+        motionJumps.classList.add("hidden");
+      }
+    } else {
+      motionJumps.classList.add("hidden");
+    }
   }
 
   async function refreshAll() {
@@ -519,6 +563,8 @@
       });
       currentSegment = null;
       playerSection.classList.add("hidden");
+      motionJumps.innerHTML = "";
+      motionJumps.classList.add("hidden");
       videoPlayer.removeAttribute("src");
       videoPlayer.load();
       await refreshAll();
